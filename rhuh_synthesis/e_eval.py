@@ -73,12 +73,70 @@ def _sample(sampler, spec, seed, *, unet, scheduler, starts, num_inference_steps
             guidance_scale=guidance_scale, batch=size, starts=starts, label=label), batch)
 
 
+def mask_channel_maps(vae, mask_latents, *, channel_index, batch=8):
+    """The ``[0, 1]`` value of one decoded mask channel for sampled mask latents ``[N, 4, h, w]`` (scaled, as returned
+    by ``SlabSampler.run``): ``[N, H, W]`` float32. ``sampling.decode_pair`` decodes the same way before the codec's
+    argmax, so a voxel decoded as that class has a value above the codec's 0.5 threshold here."""
+    scale = float(vae.config.scaling_factor)
+    reference = next(vae.parameters())
+    parts = []
+    with torch.no_grad():
+        for start in range(0, len(mask_latents), batch):
+            z = mask_latents[start : start + batch].to(device=reference.device, dtype=reference.dtype) / scale
+            decoded = vae.decode(z).sample.float()
+            parts.append((decoded[:, channel_index] / 2.0 + 0.5).clamp(0.0, 1.0).cpu().numpy())
+    return np.concatenate(parts).astype(np.float32)
+
+
+def save_channel(path, values):
+    """Write one channel stack atomically as 16-bit fractions of [0, 1]; refuses to overwrite."""
+    path = Path(path)
+    if path.exists():
+        raise FileExistsError(f"{path}: a saved channel stack is never overwritten")
+    values = np.asarray(values, dtype=np.float32)
+    if not np.isfinite(values).all() or values.min(initial=0.0) < 0.0 or values.max(initial=0.0) > 1.0:
+        raise ValueError("Channel values must be finite and lie in [0, 1]")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.stem + ".partial.npz")
+    np.savez_compressed(partial, values=np.round(values * 65535.0).astype(np.uint16))
+    partial.replace(path)
+    return path
+
+
+def load_channel(path):
+    with np.load(path) as data:
+        return data["values"].astype(np.float32) / 65535.0
+
+
+def channel_readout(arrays, inputs, channel_path, *, crop_mm, out_px):
+    """The decoded channel of one W4 stack in the frame (EXP-2026-010, Codex K05): its values inside the pre-op core
+    K and in the ring of the mask region M outside K, within the slab's covered pre-op foreground. The decoded mask is
+    what composition uses inside M, so these are the values the composed label is made from."""
+    crop = make_crop_map(arrays["pre_foreground"], crop_mm=crop_mm, out_px=out_px)
+    frame = image_back(load_channel(channel_path), crop, tuple(np.asarray(arrays["pre_label"]).shape[1:]))
+    support, _ = _slab_support(arrays, inputs, crop)
+    mask_region = np.asarray(inputs["mask_region"], bool)
+    core = np.asarray(inputs["core"], bool)
+    out = {}
+    for name, region in (("core", core & mask_region & support), ("ring", mask_region & ~core & support)):
+        values = frame[region]
+        values = values[np.isfinite(values)]
+        out[f"{name}_voxels"] = int(values.size)
+        out[f"{name}_mean"] = float(values.mean()) if values.size else None
+        out[f"{name}_median"] = float(np.median(values)) if values.size else None
+        out[f"{name}_share_ge_half"] = float(np.mean(values >= 0.5)) if values.size else None
+    return out
+
+
 def generate_volume(arrays, inputs, *, unet, vae, scheduler, encode_text, text_config, codec, crop_mm, out_px, seeds,
-                    starts, num_inference_steps, guidance_scale, batch, stack_dir, tag, device="cpu", progress=None):
+                    starts, num_inference_steps, guidance_scale, batch, stack_dir, tag, device="cpu", progress=None,
+                    channel_index=None):
     """Generate W4 for every seed and save each raw stack; returns ``(sampler, {seed: stack path}, facts)``.
 
     ``facts`` holds the round-trip error of the scaffold outside ``E`` (the drift denominator), the seconds and the
-    batch used. The stacks are on the model grid; ``score_volume`` reads them back.
+    batch used. The stacks are on the model grid; ``score_volume`` reads them back. With ``channel_index``, the
+    decoded value of that mask channel is also saved per seed (``*_W4_seed<s>_channel<i>.npz``) and listed in
+    ``facts["channel_stacks"]``; sampling is unchanged.
     """
     say = progress or (lambda *_: None)
     sampler = SlabSampler(inputs, arrays, vae=vae, encode_text=encode_text, text_config=text_config, codec=codec,
@@ -95,6 +153,10 @@ def generate_volume(arrays, inputs, *, unet, vae, scheduler, encode_text, text_c
                                 num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, batch=batch,
                                 label=f"{tag} W4")
         paths[seed] = save_stack(Path(stack_dir) / f"{tag}_W4_seed{seed}.npz", result["images"], result["masks"])
+        if channel_index is not None:
+            values = mask_channel_maps(vae, result["mask_latents"], channel_index=channel_index)
+            channel_path = save_channel(Path(stack_dir) / f"{tag}_W4_seed{seed}_channel{channel_index}.npz", values)
+            facts.setdefault("channel_stacks", {})[str(seed)] = str(channel_path)
         facts["seconds"][str(seed)], facts["batch"][str(seed)] = time.perf_counter() - begin, batch
         say(f"{tag} W4 seed {seed}: {facts['seconds'][str(seed)]:.0f} s for {inputs['slices']} slices, batch {batch}")
     return sampler, paths, facts
@@ -412,13 +474,25 @@ def restrict_slices(grid, zs):
     return {key: np.asarray(value)[zs] for key, value in grid.items() if np.ndim(value) == 3}
 
 
+def decoded_class_share(arrays, inputs, stack_path, class_id, *, crop_mm, out_px):
+    """Share of the slab's core voxels (inside M and the covered pre-op foreground) that the composed W4 label gives
+    ``class_id``."""
+    _, full_mask, _, crop = composed_volume(arrays, inputs, stack_path, crop_mm=crop_mm, out_px=out_px)
+    support, _ = _slab_support(arrays, inputs, crop)
+    zs = slice(inputs["slab_start"], inputs["slab_start"] + inputs["slices"])
+    region = np.asarray(inputs["core"], bool) & np.asarray(inputs["mask_region"], bool) & support
+    return None if not region.any() else float(np.mean(full_mask[zs][region] == class_id))
+
+
 def evaluate_patient(arrays, *, label, cohort, rank, settings, evaluation, text_config, d2_cfg, models, out_dir,
-                     progress=None):
+                     progress=None, channel_index=None):
     """E-eval for one held-out patient: W4 on every seed, scores, the no-model arms, held-out loss and, on RHUH, W7.
 
     ``models``: ``unet``, ``vae``, ``scheduler`` (DDIM), ``noise_scheduler`` (DDPM), ``encode_text``, ``codec``,
     ``crop_mm``, ``out_px``, ``num_inference_steps``, ``guidance_scale``, ``device``. Returns ``(entry, inputs,
     stack_paths)``. Generation reads only pre-op inputs; the held-out cache is built here, used for the loss only.
+    With ``channel_index`` (EXP-2026-010: 0, the ID-1 channel), W4's decoded value of that mask channel is saved per
+    seed and read out in the core and the ring around it (``entry["channel"]``); nothing else changes.
     """
     from .training import build_feature_cache, build_image_only_cache  # torch-heavy, like this module
     from .working_grid import to_image_only_grid, to_working_grid
@@ -432,12 +506,21 @@ def evaluate_patient(arrays, *, label, cohort, rank, settings, evaluation, text_
                     num_inference_steps=m["num_inference_steps"], guidance_scale=m["guidance_scale"],
                     batch=ev["batch_pairs"], stack_dir=Path(out_dir) / "stacks", tag=label)
     inputs = volume_inputs(arrays)
-    _, paths, facts = generate_volume(arrays, inputs, progress=progress, **common, **sampling)
+    _, paths, facts = generate_volume(arrays, inputs, progress=progress, channel_index=channel_index, **common,
+                                      **sampling)
     w4 = {str(seed): score_volume(arrays, inputs, paths[seed], evaluation, crop_mm=m["crop_mm"], out_px=m["out_px"],
                                   round_trip_outside_e=facts["round_trip_outside_e"], tolerances=d2_cfg["tolerances"])
           for seed in ev["seeds"]}
     entry = {"cohort": cohort, "w4": w4, "no_model": no_model_scores(arrays, inputs, evaluation), "facts": facts,
              "slab": {"start": inputs["slab_start"], "slices": inputs["slices"]}}
+    if channel_index is not None:
+        class_id = (1, 2, 3)[channel_index]
+        entry["channel"] = {"index": channel_index, "class_id": class_id, "by_seed": {
+            str(seed): {**channel_readout(arrays, inputs, facts["channel_stacks"][str(seed)], crop_mm=m["crop_mm"],
+                                          out_px=m["out_px"]),
+                        "core_share_decoded": decoded_class_share(arrays, inputs, paths[seed], class_id,
+                                                                  crop_mm=m["crop_mm"], out_px=m["out_px"])}
+            for seed in ev["seeds"]}}
     zs = slice(inputs["slab_start"], inputs["slab_start"] + inputs["slices"])
     if cohort == "RHUH":
         _, grid = to_working_grid(arrays, crop_mm=m["crop_mm"], out_px=m["out_px"])
@@ -491,6 +574,8 @@ def model_summary(record):
             "drift_ratio": {seed: _round(v["drift_outside_e"]["ratio"]) for seed, v in w4.items()},
             "heldout_loss": _loss_means(entry["heldout_loss"]),
             **({"w7_kept_share": {s: _round(v["kept_share"]) for s, v in entry["w7"].items()}} if "w7" in entry else {}),
+            **({"channel": {s: {k: _round(v[k]) for k in CHANNEL_SUMMARY}
+                            for s, v in entry["channel"]["by_seed"].items()}} if "channel" in entry else {}),
             "generated_slices": entry["facts"]["generated_slices"],
         }
     if "memorization" in record:
@@ -499,6 +584,41 @@ def model_summary(record):
         if key in record:
             out[key] = record[key]
     return out
+
+
+CHANNEL_SUMMARY = ("core_mean", "core_share_ge_half", "core_share_decoded", "ring_mean", "ring_share_ge_half")
+PAIRING_KEYS = ("settings_sha256", "exp001_config_sha256", "d2_config_sha256", "seeds")
+
+
+def check_pairing(records):
+    """Problems that stop E-eval records from being compared patient by patient (Codex K06 on EXP-2026-010).
+
+    ``records``: ``{name: record}``, the first being the reference. Checks the frozen settings hashes and seeds, the
+    patients, their cohorts and items, and that every patient holds a finite primary value for every seed. Messages
+    never name an item. An empty list means the records pair.
+    """
+    names = list(records)
+    reference = records[names[0]]
+    problems = []
+    for name in names[1:]:
+        record = records[name]
+        problems += [f"{name}: {key} differs from {names[0]}'s" for key in PAIRING_KEYS
+                     if record.get(key) != reference.get(key)]
+        if sorted(record["patients"]) != sorted(reference["patients"]):
+            problems.append(f"{name}: its patient labels differ from {names[0]}'s")
+            continue
+        problems += [f"{name}: {label} has another cohort" for label in sorted(reference["patients"])
+                     if record["patients"][label]["cohort"] != reference["patients"][label]["cohort"]]
+        if record.get("items") != reference.get("items"):
+            problems.append(f"{name}: its labels map to other items than {names[0]}'s")
+    for name, record in records.items():
+        expected = {str(seed) for seed in record.get("seeds", [])}
+        for label, entry in sorted(record["patients"].items()):
+            if set(entry["w4"]) != expected:
+                problems.append(f"{name}: {label} lacks or adds seeds")
+            elif any(v.get("primary_mae") is None or not np.isfinite(v["primary_mae"]) for v in entry["w4"].values()):
+                problems.append(f"{name}: {label} has a missing or non-finite primary value")
+    return problems
 
 
 def _loss_means(losses):
