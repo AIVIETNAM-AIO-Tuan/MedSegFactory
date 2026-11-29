@@ -1474,3 +1474,17 @@ after run r1.
   - K1 moves the core toward the real level without over-darkening.
 - Pending, for the researcher: the code needed for K1's E-eval (K05, K06), saved A/B images (K11), lineage hashes
   (K03), gate strata (K08), and the optional within-range arm (K10) and seed replicate (K04).
+
+## 2026-11-29 - EXP-2026-010: code for K1's E-eval (item 3, mandatory part)
+
+- The researcher approved item 3 and asked for the mandatory part first ("duyệt mục 3, làm phần bắt buộc trước").
+- The `cavity_test.py` that ran the primary test is committed as 9851ba3. Its SHA-256 starts 3fc624f1, the uploaded
+  file's.
+- 1926f43:
+  - E-eval can save and read W4's decoded ID-1 channel; it is off by default, and W4 scores are unchanged with it on;
+  - record-pairing checks, and the seed checks in the primary decision (Codex K05, K06);
+  - K1's guardrails and the final decision;
+  - `notebooks/RHUH_GBM_Colab_k1_eval.ipynb`, built from the E-series eval notebook.
+- 71 local tests passed, along with the static notebook check. A CPU dry run with tiny models ran cells 5 to 8; the
+  guardrail correctly rejected the random model, which drew enhancing label in the core.
+- Not run on Colab yet. The optional items (K03, K08, K10, K11, K04) wait.

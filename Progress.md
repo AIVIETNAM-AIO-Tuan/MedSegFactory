@@ -804,3 +804,8 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - RHUH level readout: with the cavity label, K1 darkens the core toward the real cavity level (not past it); E0
   brightens it.
 - Next: the researcher decides on item 3, the code needed before K1's E-eval.
+
+## 2026-11-29 - K1's E-eval ready to run
+
+- Next: the researcher runs `notebooks/RHUH_GBM_Colab_k1_eval.ipynb` on the G4 (about 2 hours) on a fresh runtime,
+  and sends the SUMMARY and DECISION blocks.
