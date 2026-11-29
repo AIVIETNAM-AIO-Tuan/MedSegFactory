@@ -63,22 +63,26 @@ def core_median(sampler, inputs, arrays, raw_images):
 
 
 def run_patient(arrays, inputs, *, models, text_config, seeds, starts, batch, progress=None):
-    """``({seed: {"A", "B", "start"}}, batch)`` for one model on one patient's test slab."""
+    """Per-seed A/B core medians, starting level and effective sampling batches for one patient."""
     say = progress or (lambda *_: None)
     m = models
     sampler = SlabSampler(inputs, arrays, vae=m["vae"], encode_text=m["encode_text"], text_config=text_config,
                           codec=m["codec"], crop_mm=m["crop_mm"], out_px=m["out_px"], device=m["device"], batch=batch)
+    from .e_eval import _sample  # E-eval's sampling: a scheduler copy per run, attention maps released, batch halved on OOM
+
     start_value = core_median(sampler, inputs, arrays, sampler.grid["images"]["level_start"])
     out = {}
     for seed in seeds:
-        row = {"start": start_value}
+        row = {"start": start_value, "batch_pairs": {}}
         for arm, spec in (("A", ARM_A), ("B", ARM_B)):
-            result = sampler.run(spec, seed, unet=m["unet"], scheduler=m["scheduler"],
-                                 num_inference_steps=m["num_inference_steps"], guidance_scale=m["guidance_scale"],
-                                 batch=batch, starts=starts, label=f"{arm}")
+            result, batch = _sample(sampler, spec, seed, unet=m["unet"], scheduler=m["scheduler"], starts=starts,
+                                    num_inference_steps=m["num_inference_steps"], guidance_scale=m["guidance_scale"],
+                                    batch=batch, label=arm)
             row[arm] = core_median(sampler, inputs, arrays, result["images"])
+            row["batch_pairs"][arm] = batch
         out[str(seed)] = row
-        say(f"seed {seed}: A {row['A']:.4f}, B {row['B']:.4f}, B - A {row['B'] - row['A']:+.4f}")
+        say(f"seed {seed}: A {row['A']:.4f}, B {row['B']:.4f}, B - A {row['B'] - row['A']:+.4f}, "
+            f"batch pairs A/B {row['batch_pairs']['A']}/{row['batch_pairs']['B']}")
     return out
 
 
