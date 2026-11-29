@@ -1442,3 +1442,16 @@ after run r1.
 - Memorization: the fp16 bank changes the maximum correlation by at most 1.6e-4 (r up to 0.979). Over 179 queries,
   no best match and no alert at 0.95 changed.
 - No change is needed.
+
+## 2026-11-29 - EXP-2026-010: K1 trained (gate passed); the image follows a labelled cavity
+
+- K1 training (A100 80 GB, 19a9134): the VAE gate passed (MAE 0.028, r 0.990). The step-0 state equals E0s's, and
+  all losses are finite.
+- Primary test (G4; 85d5d45 plus the patched `cavity_test.py`, which releases the attention maps; peak 24 GiB):
+  - the cavity label darkens a non-dark core by 0.151 in K1, against 0.031 in E0. The interval of the difference is
+    0.089 to 0.145, K1 is higher in 7 of 7 patients, and its seed spread is 0.009;
+  - the response is as strong on the 4 LUMIERE patients that K1 never saw;
+  - with an empty mask, K1 and E0 behave alike.
+- Decision: PROMOTE_PENDING_GUARDRAILS. K1's E-eval (guardrails, free-mask readout) is next. Not shown yet: the
+  right fluid level, and specificity to the cavity class.
+- The patched `cavity_test.py` that ran is not on the fork yet.

@@ -789,3 +789,11 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 
 - The uint16 stacks and the fp16 memorization bank change every readout by far less than the smallest effect we
   read. No data-type change is needed.
+
+## 2026-11-29 - EXP-2026-010: primary test passed; guardrails pending
+
+- K1's image stream follows the cavity label: a pooled delta of 0.12 over E0, 7 of 7 patients, both sites.
+- Next, for the researcher to decide:
+  1. commit the patched `cavity_test.py` that ran;
+  2. extend E-eval to K1, about 2 GPU hours;
+  3. optional controls: the level against real fluid, and a specificity arm.
