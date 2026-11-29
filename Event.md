@@ -1455,3 +1455,22 @@ after run r1.
 - Decision: PROMOTE_PENDING_GUARDRAILS. K1's E-eval (guardrails, free-mask readout) is next. Not shown yet: the
   right fluid level, and specificity to the cavity class.
 - The patched `cavity_test.py` that ran is not on the fork yet.
+
+## 2026-11-29 - Codex's review of EXP-2026-010 (K00-K12) verified and built in; level readout on RHUH
+
+- Codex reviewed the card on 2026-11-28, before the GPU runs.
+- Claude's `cp` of the worktree card on 2026-11-29 erased the annotated main-tree copy. The 13 comments were
+  recovered verbatim from Codex's session log and are kept privately with the reviewed card.
+- The researcher approved items 1 and 2 ("duyệt 1,2").
+- All 13 findings hold. They are built into the card as plain text, with a reviewer section; no marker is committed.
+  Corrections to Claude's text:
+  - the target is a smooth score over the whole eligible region, not v2's fluid voxels (K02);
+  - a soft score is not a loss weight (K09);
+  - the dry run's gate override is now stated (K12).
+- Level readout (K01), on the 3 RHUH validation patients, laptop CPU, in each patient's (brain - mu) units with the
+  start at 0.5:
+  - arm A: K1 mean 0.19, E0 0.84; the real slab-core level is -0.03;
+  - mean distance to the real level: K1 0.24, E0 0.87, dark fill 0.16;
+  - K1 moves the core toward the real level without over-darkening.
+- Pending, for the researcher: the code needed for K1's E-eval (K05, K06), saved A/B images (K11), lineage hashes
+  (K03), gate strata (K08), and the optional within-range arm (K10) and seed replicate (K04).

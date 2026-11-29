@@ -797,3 +797,10 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   1. commit the patched `cavity_test.py` that ran;
   2. extend E-eval to K1, about 2 GPU hours;
   3. optional controls: the level against real fluid, and a specificity arm.
+
+## 2026-11-29 - EXP-2026-010 review integrated
+
+- Codex's K00-K12 are verified and built into the card.
+- RHUH level readout: with the cavity label, K1 darkens the core toward the real cavity level (not past it); E0
+  brightens it.
+- Next: the researcher decides on item 3, the code needed before K1's E-eval.
