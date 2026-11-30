@@ -818,3 +818,13 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   the cavity, so the E-eval cannot test the new ability.
 - The researcher approved `NEXT_PHASE_PLAN.md` v3 on 2026-11-30.
 - Next: EXP-2026-011 session 0 measures K1 on residual pieces and saves its images; E4 is trained only if K1 fails.
+
+## 2026-11-30 - EXP-2026-011 session 0 ready to run
+
+- Card and config are written. Session 0 is implemented and tested on the CPU: 17 tests, 16 of 16 mutations, dry
+  runs.
+- The thresholds were calibrated on the 24 training patients before any output:
+  - δ = 0.872 f units (half the median real residual contrast, 1.744);
+  - real no-residual bright excess: median −0.004.
+- Next: the researcher runs `notebooks/RHUH_GBM_Colab_s0_residual.ipynb` on the G4 (about 1 hour) and sends the
+  SUMMARY block. The thresholds can still be changed before the run.

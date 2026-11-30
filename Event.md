@@ -1513,3 +1513,20 @@ after run r1.
   - E4 (labelled pre-op rows) is trained only if session 0 shows that K1 fails.
   - Step 1B is a CPU 2 × 2 diagnostic of registration (rigid or affine) and normalization (p1–p99 or split-half `S_p`)
     on the training patients.
+
+## 2026-11-30 - EXP-2026-011 session 0 frozen and implemented
+
+- Card EXP-2026-011 was written within plan v3. Session 0 is frozen:
+  - arms A08, B, R and N on K1;
+  - the VAE check, and the replay of `test_r1`'s arm B;
+  - the R/N rule, with δ calibrated on training patients;
+  - Gate 1 and the false-bright check.
+- Part 1 (E4) is designed. It is frozen only if session 0 does not PASS.
+- Engineering choices by Claude, which the researcher can change before the run: Dice 0.8, 5%, 0.1, replay 0.005,
+  δ = 0.5 × the median real contrast, z ≥ 2, margin 0.05.
+- Calibration on the 24 training patients (laptop CPU):
+  - δ 0.872 (median real contrast 1.744 over 7; all 7 above δ);
+  - bright reference median −0.004 over 17.
+- Code: `rhuh_synthesis/residual_test.py`, `scripts/residual_calibration.py`, and the notebook
+  `notebooks/RHUH_GBM_Colab_s0_residual.ipynb`.
+- Checks: 17 local tests, 16 of 16 mutations caught, dry runs on both paths. Not run on Colab.
