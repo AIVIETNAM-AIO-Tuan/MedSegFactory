@@ -1551,3 +1551,23 @@ after run r1.
 - Local checks: 9 tests, 9 of 9 mutations caught, and a dry run of the notebook's run cell on a fake Drive.
 - The static check flags that the notebook installs `DATA` only. That follows `colab_packages`' own rule for CPU
   notebooks; the code it runs imports nothing from `MODEL`.
+
+## 2026-11-30 - Inventory read; in-place twin backup to the main account
+
+- The inventory ran on commit 13742be. Every input of session 0 is present and verified (K1_r1's weights, test_r1,
+  LUMIERE r2, the RHUH release); the E-evals, E0s and the history runs are present too.
+- Lost: `stage5_runs/r2` (E0). The laptop copy's weights match the record's SHA-256, and its record matches its
+  sidecar.
+- False alarm: split, policy and the manifest were written on Windows (CRLF), while their sidecars hold the hash of
+  the LF text. The laptop copies behave the same way. The exports were therefore not counted.
+- Every file of the Colab runs in `RHUH-GBM/synthesis` is owned by an account other than the one that ran the
+  inventory and owns the base data.
+- The researcher asked for a backup to the main account, like the twin backup of their other project.
+  `rhuh_synthesis/drive_twin_backup.py` adapts it:
+  - roots are found by path and must be owned by the running account; no account name or ID is in the code;
+  - files are copied server side with an MD5 check, keeping the original time;
+  - twin folders carry a description marker, and only marked twins are dated one second before the original;
+  - nothing is moved or changed, and patient IDs are masked in printed paths;
+  - there is a plan pass, a space check and a recheck.
+- Local checks: 7 tests, including a simulated loss of the other account after which `DriveRun` reads the twins; 9 of
+  9 mutations caught; a dry run of the notebook.

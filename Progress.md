@@ -836,3 +836,15 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   searches the trash. It prints a plan: restore, re-upload a laptop backup, rerun, or nothing.
 - Next: the researcher runs it with the account that ran the Colab notebooks and sends everything after `INVENTORY`.
   Session 0 waits until its inputs are confirmed: K1_r1, test_r1, LUMIERE r2 and the RHUH exports.
+
+## 2026-11-30 - Drive inventory read; twin backup ready
+
+- Inventory result:
+  - Everything is present except `stage5_runs/r2` (E0). The laptop copy is verified against r2's record.
+  - The three "mismatched" records (split, policy, manifest) are Windows CRLF files whose sidecars hash the LF text:
+    a false alarm.
+- The Colab runs in `RHUH-GBM/synthesis` are owned by another account than the one that owns `RHUH-GBM`.
+- `notebooks/RHUH_GBM_Colab_twin_backup.ipynb` gives every such file a copy owned by the main account at the same
+  path (marked twin folders, dated older than the originals).
+- Next: the researcher runs it with the main account and sends the `ownership`, `PLAN`, `DONE` and `RECHECK` lines.
+  r2 still needs re-uploading from the laptop.
