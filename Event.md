@@ -1530,3 +1530,24 @@ after run r1.
 - Code: `rhuh_synthesis/residual_test.py`, `scripts/residual_calibration.py`, and the notebook
   `notebooks/RHUH_GBM_Colab_s0_residual.ipynb`.
 - Checks: 17 local tests, 16 of 16 mutations caught, dry runs on both paths. Not run on Colab.
+
+## 2026-11-30 - Lost runs: a read-only Drive inventory
+
+- The researcher reported that some runs were lost before they were backed up, and asked which are missing and which
+  must be rerun.
+- Laptop backups (checked 2026-11-30):
+  - present: the processed RHUH release (720 NIfTI), the split, the policy, the manifest, export_v1 (train, train_r2,
+    val), r2's record and weights (E0), the stage 4 and text-control records, and the C4 RHUH records;
+  - also present: the notebooks with outputs of most runs, including K1's test with every per-seed arm value;
+  - absent: K1_r1's weights and record, test_r1's record, the E0s and E3m weights, the E-eval records, LUMIERE r2's
+    exports and the LUMIERE C4 records.
+- `rhuh_synthesis/drive_inventory.py` and its notebook check each expected folder:
+  - whether it exists, and same-named duplicates on its path;
+  - file counts, and how many files the account owns;
+  - the write-once records against their `.sha256` files and the digests in the cards;
+  - optionally, the weights against their records' SHA-256;
+  - the export counts against the frozen split, without names.
+  - Nothing on Drive is written.
+- Local checks: 9 tests, 9 of 9 mutations caught, and a dry run of the notebook's run cell on a fake Drive.
+- The static check flags that the notebook installs `DATA` only. That follows `colab_packages`' own rule for CPU
+  notebooks; the code it runs imports nothing from `MODEL`.

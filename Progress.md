@@ -828,3 +828,11 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - real no-residual bright excess: median −0.004.
 - Next: the researcher runs `notebooks/RHUH_GBM_Colab_s0_residual.ipynb` on the G4 (about 1 hour) and sends the
   SUMMARY block. The thresholds can still be changed before the run.
+
+## 2026-11-30 - Drive inventory after lost runs
+
+- The researcher reported that some runs were lost before a backup.
+- `notebooks/RHUH_GBM_Colab_drive_inventory.ipynb` (CPU, read only) checks every run folder through the Drive API and
+  searches the trash. It prints a plan: restore, re-upload a laptop backup, rerun, or nothing.
+- Next: the researcher runs it with the account that ran the Colab notebooks and sends everything after `INVENTORY`.
+  Session 0 waits until its inputs are confirmed: K1_r1, test_r1, LUMIERE r2 and the RHUH exports.
