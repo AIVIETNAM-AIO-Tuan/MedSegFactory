@@ -1488,3 +1488,28 @@ after run r1.
 - 71 local tests passed, along with the static notebook check. A CPU dry run with tiny models ran cells 5 to 8; the
   guardrail correctly rejected the random model, which drew enhancing label in the core.
 - Not run on Colab yet. The optional items (K03, K08, K10, K11, K04) wait.
+
+## 2026-11-30 - EXP-2026-010 final decision PROMOTE; NEXT_PHASE_PLAN.md v3 approved
+
+- K1's E-eval ran on 2026-11-29 (Colab G4, 3,650 s, peak 52.2 GiB, commit e7cc851). The primary test's code hash
+  matched, the records paired, and the primary decision recomputed identically.
+- Decision by the frozen rule: PROMOTE.
+  - Primary: PROMOTE_PENDING_GUARDRAILS.
+  - Guardrails PASS: K1 is not worse than E0 beyond the E0s comparator (pooled +0.0002, interval −0.0018 to +0.0019),
+    draws 0 ml of enhancing label in the core, and W7 holds (0.155 against 0.114, comparator 0.112).
+- What the decision does not show:
+  - K1 does not beat the scaffold: gain −0.0019 (interval −0.0062 to +0.0031), worse in 6 of 7 patients.
+  - The four models' primary MAEs span 0.0011.
+  - W4's mask stream never draws the cavity: the decoded share is 0 in 20 of 21 runs and 0.0001 in one. So the E-eval
+    does not exercise the cavity class.
+  - Memorization alerts: 6 of 906 generated slices (E0 2), not yet located.
+- Claude's reading: paired MAE against one real outcome cannot credit a model over a flat fill (Blau and Michaeli,
+  CVPR 2018; added to the citation ledger). More variants judged on W4 MAE are not worth GPU time.
+- The researcher approved `NEXT_PHASE_PLAN.md` v3 on 2026-11-30 ("Kế hoạch duyệt rồi đó, sẵn sàng cho hiện thực đi").
+  It builds in Codex's N01 to N13 and Claude's second review. D1 to D4 are approved; D5, a real-only RQ3 baseline
+  in parallel, is open.
+  - Session 0 measures K1's response to residual pieces (arms R and N) and saves A/B images at the training-range
+    cavity value 0.8 with the start f = 0.5. About 1 G4 hour.
+  - E4 (labelled pre-op rows) is trained only if session 0 shows that K1 fails.
+  - Step 1B is a CPU 2 × 2 diagnostic of registration (rigid or affine) and normalization (p1–p99 or split-half `S_p`)
+    on the training patients.

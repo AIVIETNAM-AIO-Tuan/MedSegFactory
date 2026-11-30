@@ -809,3 +809,12 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 
 - Next: the researcher runs `notebooks/RHUH_GBM_Colab_k1_eval.ipynb` on the G4 (about 2 hours) on a fresh runtime,
   and sends the SUMMARY and DECISION blocks.
+
+## 2026-11-30 - EXP-2026-010 closed: PROMOTE (narrow); next-phase plan approved
+
+- K1's E-eval (`eval_K1_r1`) passes the guardrails, so the frozen rule gives PROMOTE. The image follows a supplied
+  cavity label, and K1 is not worse than E0.
+- K1 still does not beat the scaffold on paired MAE (worse in 6 of 7 patients). In W4 its mask stream never draws
+  the cavity, so the E-eval cannot test the new ability.
+- The researcher approved `NEXT_PHASE_PLAN.md` v3 on 2026-11-30.
+- Next: EXP-2026-011 session 0 measures K1 on residual pieces and saves its images; E4 is trained only if K1 fails.

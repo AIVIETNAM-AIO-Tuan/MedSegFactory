@@ -222,3 +222,11 @@ Context: the deep-research report
 - Billot B et al. SynthSeg: segmentation of brain MRI scans of any contrast and resolution without retraining. Med
   Image Anal 2023;86:102789. doi:10.1016/j.media.2023.102789. **Abs**.
   - Trained on images sampled from label maps with fully randomised contrast and resolution (domain randomisation).
+- Blau Y, Michaeli T. The perception-distortion tradeoff. CVPR 2018, pp. 6228–6237. arXiv:1711.06077. **Abs** (arXiv
+  abstract page, read through a subagent on 2026-11-30).
+  - The abstract states that distortion and perceptual quality are at odds. As the mean distortion decreases, the
+    optimal probability of telling the outputs from real images must increase. This holds for any distortion
+    measure, not only PSNR or SSIM.
+  - Use here (EXP-2026-010, 2026-11-30): paired MAE against one real outcome favours a flat, median-like fill, so it
+    cannot credit a renderer over the scaffold. This is an extrapolation from natural-image restoration to this task,
+    not a result on MRI.
