@@ -1639,3 +1639,13 @@ after run r1.
   stripes, not the grey fill within a slice.
 - The researcher approved session 0 r2 as written, both points: the grid with its rules, and the pieces seeded in the
   slab. r2 is frozen.
+
+## 2026-12-01 - Session 0 r2 ready to run; correlated-noise card drafted
+
+- Session 0 r2 is implemented as approved, in a new module, so r1's hashed code is untouched.
+- Part B opens r1's record only after writing its own readings, as the card requires.
+- Step 4 is drafted as EXP-2026-013:
+  - the primary readout is the z part of the roughness excess, not the whole ratio, because the ratio also carries
+    in-plane blur;
+  - ρ = 0 is the saved K1 E-eval, not resampled.
+- Both await their next action: the researcher's run of part A, and approval of EXP-2026-013.

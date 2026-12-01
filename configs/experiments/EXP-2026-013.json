@@ -1,0 +1,33 @@
+{
+  "experiment": "EXP-2026-013",
+  "card": "experiments/registry/EXP-2026-013.md",
+  "status": "draft 2026-12-01 (step 4 of redesign (b)); awaiting the researcher's approval; the grid, thresholds and margins are Claude's engineering choices",
+  "change": {
+    "name": "base noise correlated along z",
+    "process": "AR(1) per latent cell: eps_1 = eta_1, eps_s = rho * eps_(s-1) + sqrt(1 - rho^2) * eta_s; eta = today's draw; image and mask rows filtered separately",
+    "rho_grid": [0.5, 0.9, 1.0],
+    "baseline_rho": 0.0,
+    "baseline_run": "EXP-2026-010 eval_K1_r1 (W4 stacks, not resampled)"
+  },
+  "recipe": {
+    "name": "W4 of eval_K1_r1, unchanged",
+    "model": "K1_r1 step 1000",
+    "seeds": [11, 22, 33],
+    "slices": "every axial slice that touches E",
+    "expected_heldout": {"RHUH": 3, "LUMIERE": 4}
+  },
+  "readouts": {
+    "module": "rhuh_synthesis/z_continuity.py, settings of configs/experiments/EXP-2026-012.json",
+    "primary": "q_z per rho",
+    "fixed_upper": 1.25,
+    "oversmooth_lower": 0.8,
+    "bootstrap": {"resamples": 10000, "seed": 20261103, "stratified_by": "cohort"}
+  },
+  "guardrails": {
+    "primary_mae_max_increase": 0.01,
+    "enhancing_in_core_ml": 0.01,
+    "drift_outside_e": "the E-eval's ratio flag (EXP-2026-007 tolerances)",
+    "seed_spread": "descriptive"
+  },
+  "figures": {"rho": [0.0, 0.9, 1.0], "seed": 11, "private": true}
+}

@@ -943,3 +943,24 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - read the z and in-plane medians from `z_record.json` on the laptop, by V label only;
   - implement session 0 r2 (code, tests, notebook);
   - draft the step-4 card: correlated noise across slices, sampling only, on K1.
+
+## 2026-12-01 - Session 0 r2 implemented; EXP-2026-013 (correlated noise) drafted
+
+- Session 0 r2 (EXP-2026-011, approved today):
+  - code `rhuh_synthesis/residual_share.py` (new; `residual_test.py` unchanged);
+  - notebooks `RHUH_GBM_Colab_s0r2a_residual.ipynb` (part A, 3%) and `RHUH_GBM_Colab_s0r2b_residual.ipynb` (part B,
+    1% and 8%, then the later readings from r1's record).
+- Tests: 13 new local tests pass, and r1's 19 still pass. 20 of 20 mutations are caught.
+- CPU dry run with tiny models on the 3 real RHUH validation exports, used as V1–V7, passed on every path.
+  - Real piece counts: V1 has 40 in-slab voxels at 3% (NA) and 13 at 1%; at 8%, 115 or more.
+  - Risk, not checked: if 3 real patients are NA at 3%, part A reads BLOCKED. The LUMIERE cores are probably large
+    enough, but are not on the laptop.
+- EXP-2026-013 is drafted, card and config. It covers W4 with the base noise correlated along z (AR(1), ρ = 0.5,
+  0.9, 1.0) against `eval_K1_r1`.
+  - Primary: the z part of the roughness excess.
+  - Guardrails: the E-eval's MAE, the enhancing label and drift.
+- Waiting on the researcher:
+  - run part A on an A100 and send the SUMMARY;
+  - download `z_record.json` into `data/RHUH-GBM/synthesis/EXP-2026-012/z_continuity/z_continuity_r1/` for the
+    z / in-plane split;
+  - approve or change EXP-2026-013.
