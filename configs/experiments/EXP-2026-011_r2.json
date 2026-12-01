@@ -2,7 +2,7 @@
   "experiment": "EXP-2026-011",
   "version": "session 0 r2, redesign (b)",
   "card": "experiments/registry/EXP-2026-011.md",
-  "status": "drafted 2026-12-01 (step 3 of the redesign); the grid, the primary share and the floors are Claude's engineering choices the researcher may change before the run",
+  "status": "drafted 2026-12-01 (step 3 of the redesign) and approved by the researcher the same day, both points (the grid with its rules; pieces seeded in the slab); frozen",
   "inherits": "configs/experiments/EXP-2026-011.json, block session0: every key not set here (slab, level, seeds, cavity value, ring, VAE-check limits, calibration and delta, rules, bootstrap)",
   "residual_scenario": {
     "mode": "share_of_whole_pre_op_core",

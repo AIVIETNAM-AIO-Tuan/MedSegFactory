@@ -920,3 +920,26 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - the researcher's approval of the grid and the rules;
   - then the implementation of r2 (code, tests, notebook);
   - in parallel, the EXP-2026-012 CPU run for step 4.
+
+## 2026-12-01 - EXP-2026-012 run r1: slice flicker confirmed; session 0 r2 approved
+
+- The researcher ran `z_continuity_r1` on a Colab CPU runtime (646 s, commit 9beee25). All 17 files were confirmed by
+  the Drive server's MD5. The held-out labels matched.
+- Readings, threshold 1.25:
+  - images, session 0: FLICKER, 6.19 times the real ratio (95% interval 5.08–7.45, n 6);
+  - images, W4: FLICKER, 8.14 times (6.88–9.66, n 7). Every patient in both cohorts is above the threshold;
+  - poles against the middle: NOT, 0.66 (0.53–0.84, n 5). The excess does not sit at the tumour's ends;
+  - masks: NA. W4's masks are empty inside M, as EXP-2026-007 and EXP-2026-010 had recorded. The card missed this.
+- Generated z/in-plane ratios are 4.9–13.6; real ones are 0.45–1.38.
+- Not separated yet: whether the ratio rises from z roughness or from in-plane blur. In absolute terms, W4's z
+  roughness at p95 is 0.55–3.37 times the pre-op scan's, against a 5–12 times larger ratio.
+- The researcher's look at the figures:
+  - stripes from slice to slice in the coronal and sagittal views (the flicker);
+  - a smeared grey core within each slice instead of a dark cavity. That is a separate failure: the start at t = 501
+    and the empty mask stream.
+- The figures sit in the git-ignored `data/` folder. Claude viewed only V5's figure, a LUMIERE case.
+- The researcher approved session 0 r2 as written (grid 1%, 3%, 8%, primary 3%; pieces seeded in the slab).
+- Next:
+  - read the z and in-plane medians from `z_record.json` on the laptop, by V label only;
+  - implement session 0 r2 (code, tests, notebook);
+  - draft the step-4 card: correlated noise across slices, sampling only, on K1.

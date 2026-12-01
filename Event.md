@@ -1626,3 +1626,16 @@ after run r1.
 - Claude's engineering choices, open to the researcher's change before the run: the grid, the primary share, 2 pieces
   and the minimum of 5 patients per reading.
 - r1's primary readout stays unread until part B's readings are written.
+
+## 2026-12-01 - Step 1A read FLICKER: step 4 is correlated noise; session 0 r2 approved
+
+- EXP-2026-012 r1, by the frozen map:
+  - images FLICKER in both sources, 6.2 and 8.1 times the real slice-to-slice ratio;
+  - poles NOT.
+  - So step 4 tries correlated noise across slices first, sampling only, on K1, with its own card. Pre-op neighbour
+    channels are not indicated.
+- The mask readout was NA because W4's masks are empty; that was knowable before the run.
+- The step-4 card will read z and in-plane roughness separately. It will state that correlated noise targets the
+  stripes, not the grey fill within a slice.
+- The researcher approved session 0 r2 as written, both points: the grid with its rules, and the pieces seeded in the
+  slab. r2 is frozen.
