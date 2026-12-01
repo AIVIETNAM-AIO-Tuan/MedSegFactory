@@ -1012,3 +1012,20 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - the researcher approves freezing part 1 (E4) or changes it;
   - download `z_record.json`;
   - approve EXP-2026-013.
+
+## 2026-12-02 - Part 1 (E4) freeze drafted; two choices open
+
+- The researcher approved Claude's E4 proposal with the review's six comments. Claude checked each comment against the
+  code and built it into the card's Part 1 section; the markers are removed.
+  - 20% means 4 of 20 pairs per update; the 16 post-op pairs keep K1's sampler.
+  - Session 2 is read on `a` (K1+E4's R − N against δ) and `d` (the paired gain over K1). Readings: ADVANCE, WEAK,
+    INCONCLUSIVE, NO GAIN, GUARDRAIL, BLOCKED.
+  - Retention floor: 80% of K1's B − A08 (point floor 0.624), with A08 and B reported per patient.
+  - Verified: the plan's fallback (ID-1 channel out of the loss) cannot be built, because the latent MSE mixes the RGB
+    class channels. A fallback needs its own card.
+  - Counted on the laptop: 1,086 pre-op ID-3 slices in the 24 training patients (23–62 each); 127 post-op ones in 7.
+- Config `configs/experiments/EXP-2026-011_part1.json` (draft).
+- Open for the researcher:
+  - the retention rule's form (Claude recommends a paired interval);
+  - the K1 comparator's device (Claude recommends replaying K1's arms on the same GPU in the same session).
+- Next: implementation, after both choices.

@@ -1672,3 +1672,14 @@ after run r1.
 - The descriptive readings favour keeping K1's cavity rendering as the reference for part 1's retention check:
   - Gate 1 and the false-bright check pass;
   - the cavity response at 0.8 is 0.83–1.06 of that at 1.0.
+
+## 2026-12-02 - E4 approved with corrections; the session-2 rule reads two quantities
+
+- The researcher approved part 1 with exactly 20% E4 pairs (4 of 20 per update), equal loss weights and an 80% cavity
+  retention floor.
+- Session 2 separates two questions. Does K1+E4 render ID 3 at a realistic contrast (`a` against δ)? Does it beat K1
+  (`d` > 0)? Only both together, with the contrast and locality checks, open session 3. A gain below δ stops E4; E1
+  is a separate decision.
+- The plan's retention fallback was found unbuildable as written. It is recorded as not designed, rather than kept as
+  a promise.
+- W1r stays a prespecified RQ3 comparator whatever E4 shows.
