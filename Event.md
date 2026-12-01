@@ -1597,3 +1597,21 @@ after run r1.
   - The real residual share of the pre-op core over 7 of 24 training patients is 0.17% to 8.0% (median 2.8%), 0.19 to
     1.82 ml, in 1 to 5 components.
   - Private record: `EXP-2026-011/calibration/residual_size_v1.json`, SHA-256 d93d1f0c93ac.
+
+## 2026-12-01 - EXP-2026-012 frozen: slice consistency, revised before the run
+
+- Card EXP-2026-012 (plan step 1A, step 2 of the redesign) is frozen with threshold T = 1.25. It maps each result to
+  step 4 before the run:
+  - any FLICKER: correlated noise first;
+  - POLES: pre-op neighbour channels, on a card of their own;
+  - NONE and NOT everywhere: no fix;
+  - otherwise the researcher decides with the figures.
+- Revisions before the run, from the design check and the laptop dry run, with no generated image read:
+  - References after the working grid's round trip were added. On 3 real scans the round trip alone raised the
+    z/in-plane ratio by up to about 25%, near T.
+  - The mask readout changed from the share of voxels isolated along z to the label-change rate. On real labels the
+    in-plane isolated share was near 0, so the old ratio was NA or erratic.
+  - Masks are read on the generated slices only.
+  - LUMIERE's automated post-op label is read only as a reference, never as a target.
+  - Session 0's figures show A08 and B. A figure of R or N would show the pieces, that is, the primary readout.
+- Session 0's record stays unopened: the notebook can read only `stacks/*.npz` from the source runs.

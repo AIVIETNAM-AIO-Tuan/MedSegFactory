@@ -1,0 +1,20 @@
+{
+  "experiment": "EXP-2026-012",
+  "card": "experiments/registry/EXP-2026-012.md",
+  "status": "frozen 2026-12-01 (plan step 1A); thresholds are engineering choices the researcher may change before the run",
+  "sources": {
+    "session0": {"run": ["EXP-2026-011", "session0", "session0_r1"], "arms": ["A08", "B", "R", "N"],
+                 "seeds": [11, 22, 33], "labels": ["V2", "V3", "V4", "V5", "V6", "V7"]},
+    "w4": {"run": ["EXP-2026-010", "eval", "eval_K1_r1"], "seeds": [11, 22, 33],
+           "labels": ["V1", "V2", "V3", "V4", "V5", "V6", "V7"]},
+    "test_r1": ["EXP-2026-010", "test", "test_r1"]
+  },
+  "voxels": {"min_voxels": 500, "pole_area_fraction": 0.5},
+  "roughness": {"yx_floor": 0.001},
+  "mask": {"yx_floor": 0.001},
+  "rule": {"threshold": 1.25},
+  "bootstrap": {"resamples": 10000, "seed": 20261103},
+  "figures": {"session0_arms": ["A08", "B"], "session0_seed": 11, "w4_seeds": [11, 22], "margin_mm": 15,
+              "f_window": [-0.3, 2.5]},
+  "expected_heldout": {"RHUH": 3, "LUMIERE": 4}
+}

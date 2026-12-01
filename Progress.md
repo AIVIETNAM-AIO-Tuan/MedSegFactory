@@ -872,3 +872,33 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - Training cores range from 3.7 to 113 ml.
   - V1's scenario share (50%) lies far above that range, and its core (1.60 ml) is smaller than any training core.
 - Next: step 1A.
+
+## 2026-12-01 - EXP-2026-012 (plan step 1A) implemented; waiting for a Colab CPU run
+
+- Step 2 of the redesign. New files:
+  - card `experiments/registry/EXP-2026-012.md`;
+  - config `configs/experiments/EXP-2026-012.json`;
+  - module `rhuh_synthesis/z_continuity.py`;
+  - notebook `notebooks/RHUH_GBM_Colab_z_continuity.ipynb`, for a CPU runtime.
+- What it measures, on the pre-op core, in K1's saved stacks:
+  - the stacks: W4 from `eval_K1_r1` (V1–V7) and session 0's from `session0_r1` (V2–V7);
+  - roughness from slice to slice against roughness within the slice;
+  - the real pre-op and post-op scans on the same voxels as the reference, also after the working grid's round trip;
+  - for W4, the tumour's poles against its middle;
+  - for W4's masks, the label-change rate along z against in-plane.
+- Revised before the run, with no generated image read:
+  - added references after the grid round trip;
+  - masks read by label-change rate;
+  - masks read on the generated slices only;
+  - LUMIERE's unverified post-op label read only as a reference;
+  - figures show arms A08 and B only.
+- Tests: 19 local tests pass.
+  - 18 of 19 mutations are caught; the one missed is equivalent.
+  - The tests found one real bug, fixed: a division by zero when the in-plane value is 0 and the floor is 0.
+- Dry run on the laptop: the 3 real RHUH validation exports and stacks made locally. The wiring passes in about 3
+  minutes for 4 patients. Measured on these real scans, independent of K1:
+  - The z/in-plane ratio is 0.45–1.12 as scanned and 0.48–1.38 after the grid round trip, up to about 25% higher.
+  - The smallest patient's poles (28 voxels) fall below the 500-voxel floor, and so does its session-0 slab (463).
+- Not run: the notebook on Colab.
+- Next: the researcher runs it on a CPU runtime and sends the SUMMARY. Then step 3: the new EXP-2026-011 card version
+  with the grid of residual shares k.
