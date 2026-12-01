@@ -1663,3 +1663,12 @@ after run r1.
   0.081 (CI 0.020 to 0.139), far below the frozen δ = 0.872.
 - By the card's frozen decision, part 1 (E4: pre-op enhancing rows added to training) is the next step. Its recipe
   still has to be frozen and approved before any training.
+
+## 2026-12-02 - Session 0 closed as FAIL at all three residual sizes
+
+- K1's residual response is far below δ at 1%, 3% and 8% of the core, and does not grow from 3% to 8%. The residual
+  failure is the model's, not a matter of piece size.
+- So part 1 (E4) is the card's next step. It still has to be frozen and approved before any training.
+- The descriptive readings favour keeping K1's cavity rendering as the reference for part 1's retention check:
+  - Gate 1 and the false-bright check pass;
+  - the cavity response at 0.8 is 0.83–1.06 of that at 1.0.

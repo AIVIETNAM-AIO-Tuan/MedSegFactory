@@ -990,3 +990,25 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - the researcher reruns part B's last two cells after the fix, and sends part B's SUMMARY (1% and 8%, dose
     response);
   - the researcher decides on freezing part 1.
+
+## 2026-12-02 - Session 0 r2 part B: FAIL at 1% and 8%; later readings written
+
+- EXP-2026-011 `session0_r2b`: G4, 2,863 s of sampling, 72 files confirmed on Drive by server MD5. The later cell ran
+  on the fixed code after a pull and module reload.
+- R − N at the pieces against δ = 0.872:
+  - 1%: 0.018 (CI −0.018 to 0.055), n = 5;
+  - 3%: 0.081 (CI 0.020 to 0.139), n = 6 (part A);
+  - 8%: 0.083 (CI 0.033 to 0.134), n = 6.
+  - V1 has no value at any share: too few piece voxels at 1% and 3%, and a failed VAE check at 8%.
+- The response does not grow from 3% to 8%, so the failure is not a size limit. Session 0 reads FAIL.
+- Later readings, on 7 patients, decide nothing about E4:
+  - Gate 1 PASS: K1's cavity at 0.8 is closer to the real scans than the scaffold in heterogeneity; level and
+    boundary are not distinguishable.
+  - False-bright PASS: −0.002 (CI −0.024 to 0.015), margin +0.05.
+  - B − A08 mean 0.78, at 0.83–1.06 of `test_r1`'s response at 1.0.
+- Claude recomputed every decision from the printed values; all agree. Both notebooks with outputs are backed up in
+  the private session0 folder.
+- Next:
+  - the researcher approves freezing part 1 (E4) or changes it;
+  - download `z_record.json`;
+  - approve EXP-2026-013.
