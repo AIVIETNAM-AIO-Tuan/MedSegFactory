@@ -269,12 +269,20 @@ def later_record(r1_record, part_a_patients, v1_label="V1"):
 
 def later_readings(r1_record, part_a_patients, test_record, s0, seeds, v1_label="V1"):
     """Read after part B's readings are written (card): Gate 1, the false-bright check and B - A08 over r1's V2 to V7
-    plus part A's V1. Descriptive; decides nothing about E4. The bright reference is r1's frozen calibration."""
-    from .residual_test import calibration_values_sha256, false_bright_reading, gate1_reading
+    plus part A's V1. Descriptive; decides nothing about E4. The bright reference is the calibration r1 recomputed.
+
+    r1's own rule applies to that calibration (``residual_test.calibration_matches``: delta, the two medians and the
+    counts within 1e-4 of the frozen values). Its values hash may differ from the frozen one by last-digit rounding
+    between machines, as r1 printed ("values hash DIFFERENT (recorded)"); that is recorded, not refused."""
+    from .residual_test import calibration_matches, calibration_values_sha256, false_bright_reading, gate1_reading
 
     cal = r1_record["calibration"]
-    if calibration_values_sha256(cal) != s0["calibration"]["values_sha256"]:
-        raise ValueError("r1's calibration values differ from the frozen ones")
+    problems = calibration_matches(cal, s0["calibration"])
+    if problems:
+        raise ValueError(f"r1's calibration differs from the frozen one: {problems}")
+    values_sha256, frozen_sha256 = calibration_values_sha256(cal), s0["calibration"]["values_sha256"]
+    check = {"matches": True, "values_sha256": values_sha256, "frozen_values_sha256": frozen_sha256,
+             "hash_equal": values_sha256 == frozen_sha256}
     merged = later_record(r1_record, part_a_patients, v1_label)
     record = {"patients": merged["patients"]}
     test_k1 = test_record["results"]["K1"]["patients"]
@@ -286,7 +294,7 @@ def later_readings(r1_record, part_a_patients, test_record, s0, seeds, v1_label=
                         for v in test_k1[label]["seeds"].values()])
         ratios[label] = None if value is None or not hard else float(value / hard)
     usable = [v for v in cavity.values() if v is not None]
-    return {"patients": sorted(merged["patients"]), "excluded": merged["excluded"],
+    return {"patients": sorted(merged["patients"]), "excluded": merged["excluded"], "calibration_check": check,
             "gate1": gate1_reading(record, s0, seeds),
             "false_bright": false_bright_reading(record, cal["bright_reference"]["values"], s0, seeds),
             "cavity_at_08": {"b_minus_a08": cavity, "mean_b_minus_a08": float(np.mean(usable)) if usable else None,

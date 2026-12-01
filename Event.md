@@ -1649,3 +1649,10 @@ after run r1.
     in-plane blur;
   - ρ = 0 is the saved K1 E-eval, not resampled.
 - Both await their next action: the researcher's run of part A, and approval of EXP-2026-013.
+
+## 2026-12-02 - Part B's later readings use r1's calibration rule
+
+- The researcher approved the fix. `later_readings` had demanded an equal values hash, which is stricter than r1's
+  rule and could never pass on r1's Colab-recomputed calibration.
+- It now applies r1's own check (match within 1e-4) and records whether the hashes are equal.
+- The sampled outputs are unaffected; only the later cell and the confirm cell are rerun.

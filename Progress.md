@@ -964,3 +964,16 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - download `z_record.json` into `data/RHUH-GBM/synthesis/EXP-2026-012/z_continuity/z_continuity_r1/` for the
     z / in-plane split;
   - approve or change EXP-2026-013.
+
+## 2026-12-02 - Session 0 r2 part B: later-readings cell fixed (Claude's bug)
+
+- Part B ran on a Colab G4, but its last cell stopped with "r1's calibration values differ from the frozen ones".
+  - Safe on Drive before the error: `r2b_record.json` and `r2b_readings.json`.
+  - Missing: `r2_later.json`. The Drive confirm cell has not run.
+- Cause: `later_readings` required r1's calibration values hash to equal the frozen hash. r1's rule is a match within
+  1e-4 on δ, the medians and the counts (`residual_test.calibration_matches`), with the hash only recorded. r1 had
+  printed "values hash DIFFERENT (recorded)".
+- Fix in `rhuh_synthesis/residual_share.py`: use r1's rule, and record both hashes. No readout or threshold changes.
+- Tests: 13 + 19 local tests pass; 21 of 21 mutations are caught.
+- Next for the researcher, in the same Colab session: pull, reload `rhuh_synthesis.residual_share`, rerun the later
+  cell and the confirm cell, then send part B's SUMMARY.
