@@ -1656,3 +1656,10 @@ after run r1.
   rule and could never pass on r1's Colab-recomputed calibration.
 - It now applies r1's own check (match within 1e-4) and records whether the hashes are equal.
 - The sampled outputs are unaffected; only the later cell and the confirm cell are rerun.
+
+## 2026-12-02 - Session 0's primary reading: FAIL, the residual baseline failure is measured
+
+- At a realistic residual size (3% of the core), labelling the pieces as enhancing tumour moves the image there by
+  0.081 (CI 0.020 to 0.139), far below the frozen δ = 0.872.
+- By the card's frozen decision, part 1 (E4: pre-op enhancing rows added to training) is the next step. Its recipe
+  still has to be frozen and approved before any training.

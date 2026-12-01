@@ -977,3 +977,16 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Tests: 13 + 19 local tests pass; 21 of 21 mutations are caught.
 - Next for the researcher, in the same Colab session: pull, reload `rhuh_synthesis.residual_share`, rerun the later
   cell and the confirm cell, then send part B's SUMMARY.
+
+## 2026-12-02 - Session 0 r2 part A read FAIL at 3%
+
+- EXP-2026-011 `session0_r2a`: A100, 4,775 s, 64 files confirmed on Drive by server MD5.
+- V1 NA at 3% as expected; V2–V7 carried the share, passed the VAE check, and arm B replayed `test_r1` (gap 0.0002).
+- Primary R − N at the pieces: pooled 0.081 (95% CI 0.020 to 0.139) against δ = 0.872, n = 6 from both cohorts.
+  - The frozen rule reads FAIL: K1 hardly renders the ID-3 label. The shift is real but about a tenth of δ.
+  - The control stayed at 0.014, so the shift is local.
+- By the card, FAIL at 3% means part 1 (E4) is to be frozen and run. Part 1 is still designed, not frozen.
+- Next:
+  - the researcher reruns part B's last two cells after the fix, and sends part B's SUMMARY (1% and 8%, dose
+    response);
+  - the researcher decides on freezing part 1.
