@@ -902,3 +902,21 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Not run: the notebook on Colab.
 - Next: the researcher runs it on a CPU runtime and sends the SUMMARY. Then step 3: the new EXP-2026-011 card version
   with the grid of residual shares k.
+
+## 2026-12-01 - EXP-2026-011 session 0 r2 drafted (step 3 of the redesign)
+
+- Card EXP-2026-011, new section "Session 0 r2", and config `configs/experiments/EXP-2026-011_r2.json`. Written blind
+  to r1's primary readout.
+- The residual volume is a share k of the whole pre-op core: grid 1%, 3% and 8% (the real range's low end, median and
+  top), primary 3%, 2 pieces seeded in the slab.
+- A patient that cannot carry a share is NA for it, not BLOCKED for the session: fewer than 50 in-slab piece voxels,
+  or a failed VAE check at that k. A reading needs 5 patients from both cohorts.
+- Measured on V1–V3, pre-op only (CPU):
+  - The in-slab pieces take about 2–3 × k of the slab core (k = 8%: 17–18%).
+  - V1 has 13 and 40 piece voxels at 1% and 3%, so it is NA there.
+- Sessions: part A (3%, plus B for all and A08 for V1, about 1.5 h on an A100); part B (1% and 8%, about 2 h).
+- r1's run evidence (BLOCKED) is recorded in the card.
+- Next:
+  - the researcher's approval of the grid and the rules;
+  - then the implementation of r2 (code, tests, notebook);
+  - in parallel, the EXP-2026-012 CPU run for step 4.

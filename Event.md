@@ -1615,3 +1615,14 @@ after run r1.
   - LUMIERE's automated post-op label is read only as a reference, never as a target.
   - Session 0's figures show A08 and B. A figure of R or N would show the pieces, that is, the primary readout.
 - Session 0's record stays unopened: the notebook can read only `stacks/*.npz` from the source runs.
+
+## 2026-12-01 - Session 0 r2 drafted: residual share grid 1%, 3%, 8%, primary 3%
+
+- Following decision (b), the residual scenario is sized as a share k of the whole pre-op core, on a grid from the
+  real training range (0.17%–8.0%, median 2.8%).
+- Primary k = 3%; 1% and 8% read the dose response and decide nothing.
+- Changed from r1: a patient that cannot carry a share (fewer than 50 in-slab piece voxels, or a failed VAE check at
+  that k) is NA for that share instead of blocking the session. V1 is expected NA at 1% and 3%.
+- Claude's engineering choices, open to the researcher's change before the run: the grid, the primary share, 2 pieces
+  and the minimum of 5 patients per reading.
+- r1's primary readout stays unread until part B's readings are written.

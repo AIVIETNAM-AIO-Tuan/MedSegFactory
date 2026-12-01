@@ -1,0 +1,23 @@
+{
+  "experiment": "EXP-2026-011",
+  "version": "session 0 r2, redesign (b)",
+  "card": "experiments/registry/EXP-2026-011.md",
+  "status": "drafted 2026-12-01 (step 3 of the redesign); the grid, the primary share and the floors are Claude's engineering choices the researcher may change before the run",
+  "inherits": "configs/experiments/EXP-2026-011.json, block session0: every key not set here (slab, level, seeds, cavity value, ring, VAE-check limits, calibration and delta, rules, bootstrap)",
+  "residual_scenario": {
+    "mode": "share_of_whole_pre_op_core",
+    "k_grid": [0.01, 0.03, 0.08],
+    "primary_k": 0.03,
+    "n_pieces": 2,
+    "scenario_seed_base": 2026,
+    "seed_region": "slab",
+    "source": "EXP-2026-011/calibration/residual_size_v1.json: 7 of 24 training patients, share 0.17%-8.0%, median 2.8%"
+  },
+  "parts": {
+    "A": {"run_tag": "session0_r2a", "k": [0.03], "arms_every_patient": ["B", "R", "N"], "arms_v1_only": ["A08"]},
+    "B": {"run_tag": "session0_r2b", "k": [0.01, 0.08], "arms_every_patient": ["R", "N"]}
+  },
+  "patient_k_na": {"min_piece_voxels": 50, "vae_check_failed": true},
+  "reading": {"min_patients": 5, "both_cohorts": true},
+  "r1": {"run_tag": "session0_r1", "record": "s0_record.json stays unopened until part B's readings are written"}
+}
