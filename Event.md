@@ -1571,3 +1571,29 @@ after run r1.
   - there is a plan pass, a space check and a recheck.
 - Local checks: 7 tests, including a simulated loss of the other account after which `DriveRun` reads the twins; 9 of
   9 mutations caught; a dry run of the notebook.
+
+## 2026-12-01 - Session 0 r1 BLOCKED; the residual scenario will scale with the core
+
+- Measured: session 0 r1 is BLOCKED by V1's VAE check (R's ID-1 MAE 0.279 > 0.1).
+  - On the CPU (V1–V3, the RHUH exports), the 12-slice slab holds 82%, 44% and 37% of the pre-op core.
+  - The pieces take 47%, 12% and 6% of the slab core.
+  - The share of the carved cavity lying within 1.5 mm of an in-plane edge is 70%, 28% and 19%.
+  - The fixed 0.8-ml scenario ignored the core's size.
+- Decision (researcher, 2026-12-01): option (b).
+  - The residual volume becomes a share k of the patient's whole pre-op core.
+  - k is tested on a grid frozen before the run, not fixed ("k không nên set cứng mà cần thử qua nhiều lần chạy").
+  - Option (a), excluding V1 and reading r1 on six patients, was not chosen. r1's primary readout stays unread.
+- The researcher raised the z consistency of slice-wise generation. They proposed a point-wise convolution over the
+  pre-op neighbour slices, which might also carry brain shift. Claude's review, reasoning only:
+  - The UNet already receives the pre-op slice and its class fractions on the latent grid; only the neighbours are
+    missing.
+  - Neighbour context can correct systematic errors at the tumour's poles. It cannot correct flicker between slices
+    that are sampled with independent noise.
+  - A 1×1 convolution cannot represent displacement. Brain shift belongs to the backlog's masked-deformable item,
+    after step 1B.
+  - Order agreed: measure in step 1A first. If 1A shows flicker, try correlated noise first; if it shows errors at
+    the poles, add neighbour channels.
+- Step 1 result:
+  - The real residual share of the pre-op core over 7 of 24 training patients is 0.17% to 8.0% (median 2.8%), 0.19 to
+    1.82 ml, in 1 to 5 components.
+  - Private record: `EXP-2026-011/calibration/residual_size_v1.json`, SHA-256 d93d1f0c93ac.

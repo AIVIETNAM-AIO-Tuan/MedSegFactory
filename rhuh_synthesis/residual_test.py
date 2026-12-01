@@ -422,6 +422,66 @@ def calibration_matches(computed, frozen, tolerance=1e-4):
     return problems
 
 
+# ---------------------------------------------------------------------------------- real residual sizes ----
+
+def real_residual_share(arrays, *, min_voxels):
+    """A training patient's real residual size on the pre-op frame: the post-op ID-3 volume (inside the post-op
+    foreground and support) over the pre-op core volume (IDs 1 and 3), with both volumes and the number of
+    26-connected residual components. None below ``min_voxels`` voxels of ID 3 or without a pre-op core."""
+    spacing = frame_spacing(arrays["frame_affine"])
+    voxel_ml = float(np.prod(spacing)) / 1000.0
+    valid = np.asarray(arrays["post_foreground"], bool) & np.asarray(arrays["post_support"], bool)
+    residual = (np.asarray(arrays["label"]) == ENHANCING_ID) & valid
+    core = core_mask(arrays["pre_label"])
+    if residual.sum() < min_voxels or not core.any():
+        return None
+    components = int(ndimage.label(residual, structure=np.ones((3, 3, 3), bool))[1])
+    return {"share": float(residual.sum() / core.sum()), "residual_ml": float(residual.sum()) * voxel_ml,
+            "core_ml": float(core.sum()) * voxel_ml, "components": components}
+
+
+def _spread(values, digits):
+    values = sorted(float(v) for v in values)
+    if not values:
+        return {"n": 0}
+    return {"n": len(values), "min": round(values[0], digits), "median": round(float(np.median(values)), digits),
+            "max": round(values[-1], digits), "values": [round(v, digits) for v in values]}
+
+
+def residual_size_range(arrays_by_patient, *, min_voxels):
+    """The real residual sizes of the training patients with a post-op ID 3, which bound the residual-share grid of
+    session 0 v2: shares of the pre-op core, volumes and component counts, each sorted and without patient IDs; plus
+    the pre-op core volume of every patient. Patients without an ID 3 are counted, not read further."""
+    shares, residual_ml, components, cores, without, na = [], [], [], [], 0, 0
+    for arrays in arrays_by_patient:
+        core = core_mask(arrays["pre_label"])
+        cores.append(float(core.sum()) * float(np.prod(frame_spacing(arrays["frame_affine"]))) / 1000.0)
+        if not (np.asarray(arrays["label"]) == ENHANCING_ID).any():
+            without += 1
+            continue
+        row = real_residual_share(arrays, min_voxels=min_voxels)
+        if row is None:
+            na += 1
+            continue
+        shares.append(row["share"])
+        residual_ml.append(row["residual_ml"])
+        components.append(row["components"])
+    if not shares:
+        raise ValueError("No training patient with a readable post-op residual")
+    return {"with_residual": len(shares), "without_residual": without, "na": na,
+            "share": _spread(shares, 6), "residual_ml": _spread(residual_ml, 4),
+            "components": _spread(components, 0), "core_ml": _spread(cores, 3)}
+
+
+def residual_size_exports(paths, *, min_voxels):
+    """``residual_size_range`` over export files (``.npz``), loading one patient at a time."""
+    def arrays():
+        for path in paths:
+            with np.load(path) as data:
+                yield {key: data[key] for key in data.files}
+    return residual_size_range(arrays(), min_voxels=min_voxels)
+
+
 # --------------------------------------------------------------------------------------------- decisions ----
 
 def _f(value, level):
@@ -601,5 +661,6 @@ def session_summary(record, cfg, seeds, test_record, reference_values):
 __all__ = ["ARMS", "ARM_NAMES", "GATE1_STATS", "add_soft_sources", "bright_excess", "calibrate", "calibration_matches",
            "composed_image", "false_bright_reading", "far_region", "gate1_reading", "gate1_stats", "image_readouts",
            "patient_values", "post_levels", "pre_levels", "real_bright_excess", "real_residual_contrast",
-           "readout_regions", "replay_problems", "rn_decision", "run_patient", "session_inputs", "session_problems",
-           "session_summary", "soft_mask_latents", "to_f", "vae_check"]
+           "readout_regions", "real_residual_share", "replay_problems", "residual_size_exports", "residual_size_range",
+           "rn_decision", "run_patient", "session_inputs", "session_problems", "session_summary", "soft_mask_latents",
+           "to_f", "vae_check"]

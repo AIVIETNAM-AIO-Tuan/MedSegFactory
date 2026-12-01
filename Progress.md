@@ -848,3 +848,27 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   path (marked twin folders, dated older than the originals).
 - Next: the researcher runs it with the main account and sends the `ownership`, `PLAN`, `DONE` and `RECHECK` lines.
   r2 still needs re-uploading from the laptop.
+
+## 2026-12-01 - EXP-2026-011 session 0 r1 BLOCKED; redesign (b), step 1 done
+
+- `session0_r1` ran on an A100 (5,920 s, peak 24.0 GiB). All 76 output files were confirmed by MD5.
+- The frozen rule reads BLOCKED: V1's VAE check failed.
+  - R's ID-1 MAE was 0.279, above the 0.1 limit. R's ID-3 Dice (0.86) and A08's MAE (0.07) passed.
+  - The fixed 0.8-ml scenario put 0.61 ml of pieces into V1's 1.31-ml slab core (47%).
+  - What was left of the cavity lay 70% within 1.5 mm of an in-plane edge (A08: 45%), finer than the VAE's 3-mm
+    latent cell.
+- Descriptive, from the printed core medians:
+  - arm B replays `test_r1` within 0.0001 on 18 of 18 patient-seeds;
+  - B − A08 is 94–106% of `test_r1`'s B − A at value 1.
+  - The primary readout (R − N at the pieces) has not been read.
+- The researcher chose option (b) and set the order:
+  1. the real residual range on the training patients;
+  2. plan step 1A, slice consistency;
+  3. a new card version with a grid of residual shares;
+  4. a slice-consistency fix, chosen by 1A's result.
+- Step 1 is done (`scripts/residual_size_range.py`, CPU), on the 24 accepted training patients:
+  - 7 of the 24 have a post-op residual.
+  - As a share of the pre-op core it is 0.17% to 8.0% (median 2.8%): 0.19 to 1.82 ml, in 1 to 5 components.
+  - Training cores range from 3.7 to 113 ml.
+  - V1's scenario share (50%) lies far above that range, and its core (1.60 ml) is smaller than any training core.
+- Next: step 1A.
