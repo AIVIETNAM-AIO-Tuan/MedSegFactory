@@ -1062,3 +1062,39 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
     matched. The numbers mean nothing; the wiring holds. The setup cells (Drive, Hugging Face) were checked
     statically only.
 - Next: the researcher runs session 1 on a G4, then session 2.
+
+## 2026-12-03 - EXP-2026-013 A+B approved and implemented; not run
+
+- The A+B plan (slice-correlated start noise A, TV across slices B in the sampling loop, their combination AB, and
+  end-only TV controls P) was drafted and reviewed earlier the same day.
+- The researcher approved it as written ("làm A+B luôn đi theo kế hoạch ... đừng tự thêm thắt, có gì sai thì phải
+  hỏi"). Seven open choices were settled by questionnaire and frozen verbatim in
+  `configs/experiments/EXP-2026-013_ab.json`:
+  - P controls per B lambda;
+  - W4 without a halo;
+  - the finalist rule;
+  - solver caps of 1000 for B and 20000 for P;
+  - B-vs-P handling;
+  - the provisional winner.
+- The review comments are written into the card's text (sections 6.3, 7 and 9); the copy with the markers stays
+  outside git. The card's new section 16 records the approval and the implementation.
+- Implemented in commit 15324e3:
+  - `z_regularization` (A noise, TV prox, the B step and the P controls);
+  - the global-time sampling path, whose forced-zero output equals the default path;
+  - the `z_continuity` readouts;
+  - the `z_consistency` orchestrator with a write-once unit store;
+  - halo slabs in `cavity_test` and `residual_test`.
+- One thin notebook, `notebooks/RHUH_GBM_Colab_z_consistency.ipynb`, is pinned to that commit; `RUN_PHASE` picks the
+  phase.
+- Tests actually run on the laptop (CPU):
+  - 52 orchestrator tests, including a smoke run on a tiny random model (wiring only; its numbers mean nothing);
+  - 144 tests of the related modules;
+  - the full local suite: 683 pass, 28 fail and 4 collection errors. All 32 are ImportErrors of modules absent from
+    this branch.
+  - ruff is not installed: not run.
+- Not run: GPU, real checkpoint, real data, pilot. No A or B result exists.
+- Open questions to the researcher:
+  - (a) The transition-band and extent-end readouts are empty in W4, and whenever E touches the slab's face.
+  - (b) "Not reducing texture/rET" in the B-vs-P rule: a direct B-vs-P comparison, or B's guards against Z0 (the
+    current code)?
+- Next: the researcher answers (a) and (b), then runs the preflight and pilot phase on a GPU.

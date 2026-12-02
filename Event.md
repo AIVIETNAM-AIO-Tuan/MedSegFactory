@@ -1692,3 +1692,20 @@ after run r1.
 - Clarified at the freeze: when `a` clears δ but the gain over K1 is unproven, the reading is INCONCLUSIVE.
 - E4 is added without changing K1's training code: a sampler serves the fifth microbatch from E4 rows, and the
   post-op cache must hash to K1's lineage before training starts.
+
+## 2026-12-03 - EXP-2026-013 A+B approved with seven decisions; implemented, not run
+
+- The researcher approved the A+B plan as written and settled its seven open choices.
+  - Each B is judged against the P controls of its own lambda.
+  - W4 keeps its E-eval slices without a halo.
+  - At most two UNet finalists, frozen before the safety sessions.
+  - Solver caps: B 1000, P 20000.
+  - IN_LOOP_NOT_JUSTIFIED removes B from AB and from the finalists, while its P controls still get full safety.
+  - The provisional winner is ranked by reading, then G, then the tie rule.
+- Implementation choices the card left open, recorded in its section 16 for review:
+  - one GPU type per run, enforced by a lock file;
+  - W4 and the cavity VAE check are reported only;
+  - a technical failure in Z0 stops the gate for review;
+  - P's runtime includes the VAE decode;
+  - promotion needs Z_ACCEPTABLE_DEV and, for a B-containing sampler, a settled B-vs-P comparison.
+- No GPU run yet; nothing here is a measured result.
