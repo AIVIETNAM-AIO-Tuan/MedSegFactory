@@ -66,11 +66,14 @@ def volume_inputs(arrays):
     }
 
 
-def _sample(sampler, spec, seed, *, unet, scheduler, starts, num_inference_steps, guidance_scale, batch, label):
+def _sample(sampler, spec, seed, *, unet, scheduler, starts, num_inference_steps, guidance_scale, batch, label,
+            **options):
+    """``options`` (EXP-2026-013: ``noise_rho``, ``tv``, ``force_global``) pass to ``SlabSampler.run`` unchanged.
+    After an out-of-memory error the whole run starts again with a fresh scheduler copy and half the batch."""
     with release_maps_during_forward(unet):  # a fresh scheduler copy per run: no run can change another's
         return halving_batch(lambda size: sampler.run(
             spec, seed, unet=unet, scheduler=copy.deepcopy(scheduler), num_inference_steps=num_inference_steps,
-            guidance_scale=guidance_scale, batch=size, starts=starts, label=label), batch)
+            guidance_scale=guidance_scale, batch=size, starts=starts, label=label, **options), batch)
 
 
 def mask_channel_maps(vae, mask_latents, *, channel_index, batch=8):

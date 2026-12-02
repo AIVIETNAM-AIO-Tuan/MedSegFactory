@@ -29,13 +29,14 @@ from .model import encode_pre_image, mask_fractions
 from .overfit import mask_latents, save_overfit_pages
 from .pilot import halving_batch, release_maps_during_forward, save_stack
 from .representation import crop_forward, make_crop_map
-from .sampling import LocalizedEdit, decode_images, decode_pair, latent_support, sample_pairs
+from .sampling import LocalizedEdit, decode_images, decode_pair, latent_support, sample_pairs, sample_sequence
 from .scaffold import (core_mask, compose_edit, edit_regions, edit_weight, residual_pieces, rim_candidates,
                        scaffold_image, slice_scenario_ids, start_mask)
 from .text import scenario_prompts
 from .working_grid import crop_image, image_back, labels_back
+from .z_regularization import TVStep, ar1_noise
 
-ARMS = ("W0", "W1", "W1r", "W2", "W3", "W4", "W4g", "W5", "W6", "W6e", "W7")
+ARMS =("W0", "W1", "W1r", "W2", "W3", "W4", "W4g", "W5", "W6", "W6e", "W7")
 SAMPLERS = ("none", "plain", "localized", "whole_slice")
 ENHANCING_ID = 3
 
@@ -236,15 +237,44 @@ class SlabSampler:
     def to_frame_labels(self, slices):
         return labels_back(slices, self.crop, self.frame_hw)
 
-    def base_noise(self, seed):
-        """``[2L, 4, h, w]`` CPU noise from the seed: rows ``:L`` image, ``L:`` mask."""
+    @property
+    def slice_indices(self):
+        """The frame's slice indices of the slab, in order (consecutive by construction)."""
+        start = int(self.inputs["slab_start"])
+        return list(range(start, start + int(self.inputs["slices"])))
+
+    def base_noise(self, seed, noise_rho=0.0):
+        """``[2L, 4, h, w]`` CPU noise from the seed: rows ``:L`` image, ``L:`` mask.
+
+        ``noise_rho`` (EXP-2026-013 A) filters the draw along the slab's slices, each stream on its own
+        (``z_regularization.ar1_noise``); 0 returns the draw itself, so the default is the noise of every earlier run.
+        """
         z = self.conditions[0]
-        return torch.randn((2 * len(z), *z.shape[1:]), generator=torch.Generator().manual_seed(int(seed)))
+        eta = torch.randn((2 * len(z), *z.shape[1:]), generator=torch.Generator().manual_seed(int(seed)))
+        return ar1_noise(eta, noise_rho, self.slice_indices)
+
+    def _regions(self, sampler, regions, rows):
+        if regions == "arm":
+            image_region = self.support["image_region"][rows]
+            mask_region = self.support["mask_region"][rows]
+            if sampler == "whole_slice":
+                image_region, mask_region = torch.ones_like(image_region), torch.ones_like(mask_region)
+            return image_region, mask_region
+        full = regions == "full"
+        return (torch.full_like(self.support["image_region"][rows], full),
+                torch.full_like(self.support["mask_region"][rows], full))
 
     @torch.no_grad()
     def run(self, spec, seed, *, unet, scheduler, num_inference_steps, guidance_scale, batch, starts,
-            regions="arm", label=""):
-        """Sample the slab for one arm and seed: raw images and masks on the model grid, and the latents (CPU)."""
+            regions="arm", label="", noise_rho=0.0, tv=None, force_global=False):
+        """Sample the slab for one arm and seed: raw images and masks on the model grid, and the latents (CPU).
+
+        EXP-2026-013: ``noise_rho`` correlates the base noise along the slices (A). ``tv`` (B), a dict with the
+        ``z_regularization.TVStep`` arguments ``cells``, ``edges``, ``sigma``, ``lam`` and ``solver``, runs the whole
+        slab timestep by timestep (``sampling.sample_sequence``) with the per-step z-TV; a fresh ``TVStep`` per call,
+        whose summary and log are returned under ``"tv"``. ``force_global`` takes that path without TV (the parity
+        test). Without these, the run is the earlier one.
+        """
         sampler = spec["sampler"]
         if sampler not in SAMPLERS[1:]:
             raise ValueError(f"{label}: sampler {sampler!r} does not sample")
@@ -252,13 +282,18 @@ class SlabSampler:
             raise ValueError(f"regions must be 'arm', 'empty' or 'full', got {regions!r}")
         reference = next(unet.parameters())
         device, dtype = reference.device, reference.dtype
-        noise = self.base_noise(seed)
+        noise = self.base_noise(seed, noise_rho)
         n = len(self.conditions[0])
         prompts = self.prompts[spec["scenario"]]
         t_start = spec.get("t_start")
         if isinstance(t_start, str):  # a named start of the config: main, contrast or follow_up
             t_start = starts[t_start]
         t_start = None if t_start is None else int(t_start)
+        if tv is not None or force_global:
+            return self._run_global(spec, noise, prompts, t_start, unet=unet, scheduler=scheduler,
+                                    num_inference_steps=num_inference_steps, guidance_scale=guidance_scale,
+                                    batch=batch, regions=regions, label=label, seed=seed, tv=tv,
+                                    device=device, dtype=dtype)
         images, masks, image_latents, mask_latents_out = [], [], [], []
         for start in range(0, n, batch):
             rows = list(range(start, min(start + batch, n)))
@@ -297,6 +332,49 @@ class SlabSampler:
             mask_latents_out.append(result[1].float().cpu())
         return {"images": np.concatenate(images), "masks": np.concatenate(masks),
                 "image_latents": torch.cat(image_latents), "mask_latents": torch.cat(mask_latents_out)}
+
+    def _run_global(self, spec, noise, prompts, t_start, *, unet, scheduler, num_inference_steps, guidance_scale,
+                    batch, regions, label, seed, tv, device, dtype):
+        if spec["sampler"] == "plain":
+            raise ValueError(f"{label}: the timestep-by-timestep path runs localized editing only")
+        n = len(self.conditions[0])
+        rows = list(range(n))
+        embed = lambda texts: torch.stack([self.text[t] for t in texts]).to(device=device, dtype=dtype)
+        image_text, mask_text = embed([prompts[r][0] for r in rows]), embed([prompts[r][1] for r in rows])
+        empty = embed([""] * n)
+        image_region, mask_region = self._regions(spec["sampler"], regions, rows)
+        edit = LocalizedEdit(self.sources[spec["image"]], self.mask_sources[spec["mask"]], noise, image_region,
+                             mask_region, None if regions == "full" else t_start, spec.get("mask_stream") == "fixed")
+        step = None
+        if tv is not None:
+            cells = torch.as_tensor(np.asarray(tv["cells"], bool))
+            if tuple(cells.shape) != (n,) + tuple(image_region.shape[2:]):
+                raise ValueError(f"{label}: the TV cells {tuple(cells.shape)} do not match the slab's latents")
+            if bool((cells & ~image_region[:, 0].cpu()).any()):
+                raise ValueError(f"{label}: a TV cell lies outside the image region's latent support")
+            step = TVStep(tv["cells"], tv["edges"], tv["sigma"], tv["lam"], solver=tv["solver"],
+                          h0_mm=tv.get("h0_mm", 1.0), dz_mm=tv.get("dz_mm", 1.0))
+        z_pre = self.conditions[0].to(device=device, dtype=dtype)
+        m_pre = self.conditions[1].to(device=device, dtype=dtype)
+        image_latents, mask_latents = sample_sequence(
+            unet, scheduler, z_pre, m_pre, image_text, empty, mask_text, empty, edit=edit, batch=batch,
+            num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, tv=step)
+        images, masks = [], []
+        for start in range(0, n, batch):
+            part = slice(start, min(start + batch, n))
+            decoded_images, decoded_masks = decode_pair(self.vae, image_latents[part], mask_latents[part],
+                                                        mask_codec=self.codec)
+            bad = [start + i for i in range(len(decoded_images)) if not np.isfinite(decoded_images[i]).all()]
+            if bad:
+                raise FloatingPointError(f"{label} seed {seed}: non-finite decoded image on slab slice(s) {bad}")
+            images.append(decoded_images)
+            masks.append(decoded_masks)
+        out = {"images": np.concatenate(images), "masks": np.concatenate(masks),
+               "image_latents": image_latents.float().cpu(), "mask_latents": mask_latents.float().cpu(),
+               "path": "global"}
+        if step is not None:
+            out["tv"] = {"summary": step.summary(), "log": step.log, "dtype": str(dtype)}
+        return out
 
 
 # --------------------------------------------------------------------------------------------- the run ----

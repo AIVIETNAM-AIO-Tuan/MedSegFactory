@@ -58,7 +58,7 @@ from diffusers.utils.torch_utils import randn_tensor
 
 from .model import _check_generator, _check_unet_io, scheduler_mismatches, stack_unet_input
 
-__all__ = ["LocalizedEdit", "latent_support", "sample_pairs"]
+__all__ = ["LocalizedEdit", "latent_support", "sample_pairs", "sample_sequence"]
 
 
 @dataclass(frozen=True)
@@ -267,19 +267,8 @@ def sample_pairs(
                 mask_latents = fixed_rows
             else:
                 mask_latents = torch.where(local["mask_region"], mask_latents, anchor[batch:])
-        noisy = torch.cat([image_latents, image_latents, mask_latents, mask_latents], dim=0)
-        noisy = scheduler.scale_model_input(noisy, t)
-        unet_t = t
-        if fixed:  # mask rows at timestep 0, never scaled (DDIM's scale_model_input is the identity anyway)
-            noisy = torch.cat([noisy[: 2 * batch], fixed_rows, fixed_rows], dim=0)
-            unet_t = torch.cat([t.expand(2 * batch), torch.zeros(2 * batch, dtype=t.dtype, device=t.device)])
-        model_input = stack_unet_input(noisy[: 2 * batch], noisy[2 * batch :], z_rows, m_rows)
-        noise_pred = unet(
-            model_input, unet_t, encoder_hidden_states=encoder_hidden_states, return_dict=False
-        )[0]
-        image_text, image_uncond, mask_text, mask_uncond = noise_pred.chunk(4, dim=0)
-        image_pred = image_uncond + guidance_scale * (image_text - image_uncond)
-        mask_pred = mask_uncond + guidance_scale * (mask_text - mask_uncond)
+        image_pred, mask_pred = _guided_eps(unet, scheduler, t, image_latents, mask_latents, z_rows, m_rows,
+                                            encoder_hidden_states, guidance_scale, fixed_rows if fixed else None)
         stepped = scheduler.step(
             torch.cat([image_pred, mask_pred], dim=0),
             t,
@@ -298,6 +287,145 @@ def sample_pairs(
             mask_latents = torch.where(local["mask_region"], mask_latents, local["source_mask"])
         if not (bool(torch.isfinite(image_latents).all()) and bool(torch.isfinite(mask_latents).all())):
             raise FloatingPointError("Localized sampling produced non-finite latents")
+    return image_latents, mask_latents
+
+
+def _guided_eps(unet, scheduler, t, image_latents, mask_latents, z_rows, m_rows, encoder_hidden_states,
+                guidance_scale, fixed_rows=None):
+    """One model call at timestep ``t`` and the guidance of both streams: ``(image epsilon, mask epsilon)``.
+
+    Rows ``[image (text), image (uncond), mask (text), mask (uncond)]``; with ``fixed_rows`` the mask rows are those
+    rows at timestep 0, never scaled (DDIM's ``scale_model_input`` is the identity anyway). ``sample_pairs`` and
+    ``sample_sequence`` share it, so both make the same arithmetic for the same rows.
+    """
+    batch = image_latents.shape[0]
+    noisy = torch.cat([image_latents, image_latents, mask_latents, mask_latents], dim=0)
+    noisy = scheduler.scale_model_input(noisy, t)
+    unet_t = t
+    if fixed_rows is not None:
+        noisy = torch.cat([noisy[: 2 * batch], fixed_rows, fixed_rows], dim=0)
+        unet_t = torch.cat([t.expand(2 * batch), torch.zeros(2 * batch, dtype=t.dtype, device=t.device)])
+    model_input = stack_unet_input(noisy[: 2 * batch], noisy[2 * batch :], z_rows, m_rows)
+    noise_pred = unet(model_input, unet_t, encoder_hidden_states=encoder_hidden_states, return_dict=False)[0]
+    image_text, image_uncond, mask_text, mask_uncond = noise_pred.chunk(4, dim=0)
+    return (image_uncond + guidance_scale * (image_text - image_uncond),
+            mask_uncond + guidance_scale * (mask_text - mask_uncond))
+
+
+def _check_conditions(unet, z_pre, m_pre, embeddings, latent_channels, num_inference_steps):
+    """The checks ``sample_pairs`` and ``sample_sequence`` share; returns ``(batch, height, width)``."""
+    if not torch.is_tensor(z_pre) or z_pre.ndim != 4 or z_pre.shape[0] < 1:
+        raise ValueError("z_pre must be a 4D tensor [B >= 1, C, h, w]")
+    batch, _, height, width = z_pre.shape
+    if (not torch.is_tensor(m_pre) or m_pre.ndim != 4 or m_pre.shape[0] != batch
+            or tuple(m_pre.shape[2:]) != (height, width)):
+        raise ValueError(f"m_pre must be a 4D tensor [B={batch}, C, {height}, {width}]")
+    first = embeddings[0]
+    for emb in embeddings:
+        if not torch.is_tensor(emb) or emb.ndim != 3 or emb.shape != first.shape:
+            raise ValueError("The four text embeddings must be tensors sharing one shape [B, tokens, dim]")
+    if first.shape[0] != batch:
+        raise ValueError(f"Text embeddings have batch {first.shape[0]}; conditions have {batch}")
+    if latent_channels < 1:
+        raise ValueError(f"latent_channels must be >= 1, got {latent_channels}")
+    if num_inference_steps < 1:
+        raise ValueError(f"num_inference_steps must be >= 1, got {num_inference_steps}")
+    _check_unet_io(unet, latent_channels + z_pre.shape[1] + m_pre.shape[1], latent_channels)
+    if getattr(unet.config, "time_cond_proj_dim", None) is not None:
+        raise ValueError("Guidance-embedding UNets (time_cond_proj_dim set) are not supported")
+    return batch, height, width
+
+
+@torch.no_grad()
+def sample_sequence(
+    unet,
+    scheduler,
+    z_pre,
+    m_pre,
+    image_cond_emb,
+    image_uncond_emb,
+    mask_cond_emb,
+    mask_uncond_emb,
+    *,
+    edit,
+    batch,
+    num_inference_steps=50,
+    guidance_scale=7.5,
+    latent_channels=4,
+    tv=None,
+):
+    """Localized sampling of one whole sequence of ``L`` slices, timestep by timestep (EXP-2026-013 B).
+
+    ``sample_pairs`` runs each chunk of slices through every timestep before the next chunk starts. Here every
+    timestep first runs the model over all ``L`` slices, ``batch`` slices per call, with the rows, anchoring and
+    guidance of ``sample_pairs`` (``_guided_eps``); then ``tv.step(image_latents, image_epsilon, t, scheduler)``, if
+    given, returns a corrected image epsilon for the whole sequence (``z_regularization.TVStep``); then one
+    ``scheduler.step`` moves all ``L`` slices to the next timestep. Mask epsilon is never corrected. Without ``tv``
+    each slice gets the arithmetic of ``sample_pairs``, so the result does not depend on ``batch`` (the forced-zero
+    parity test). All inputs cover the whole sequence: ``z_pre`` [L, 4, h, w], the embeddings [L, tokens, dim] and
+    ``edit`` (a ``LocalizedEdit`` of ``L`` slices). Returns ``(image_latents, mask_latents)``, each [L, 4, h, w].
+    """
+    embeddings = (image_cond_emb, image_uncond_emb, mask_cond_emb, mask_uncond_emb)
+    latent_channels = operator.index(latent_channels)
+    num_inference_steps = operator.index(num_inference_steps)
+    length, height, width = _check_conditions(unet, z_pre, m_pre, embeddings, latent_channels, num_inference_steps)
+    batch = operator.index(batch)
+    if batch < 1:
+        raise ValueError(f"batch must be >= 1, got {batch}")
+    if edit is None:
+        raise ValueError("sample_sequence runs localized editing only: pass a LocalizedEdit")
+    if not isinstance(scheduler, DDIMScheduler):
+        raise ValueError("Localized editing runs with the frozen DDIMScheduler only")
+    mismatches = scheduler_mismatches(scheduler)
+    if mismatches:
+        raise ValueError(f"Localized editing runs with the frozen DDIM configuration only; differs in {mismatches}")
+    device, dtype = z_pre.device, image_cond_emb.dtype
+    local = _checked_edit(edit, (length, latent_channels, height, width), device, dtype)
+    scheduler.set_timesteps(num_inference_steps, device=device)
+    timesteps = scheduler.timesteps[_start_index(scheduler.timesteps, edit.t_start):]
+    source = torch.cat([local["source_image"], local["source_mask"]], dim=0)
+    if edit.t_start is None:
+        latents = local["base_noise"] * scheduler.init_noise_sigma
+    else:
+        latents = _noised(scheduler, source, local["base_noise"], timesteps[0])
+    fixed = edit.fixed_mask
+    fixed_rows = _noised(scheduler, local["source_mask"], local["base_noise"][length:], 0) if fixed else None
+    image_latents, mask_latents = latents[:length], latents[length:]
+    step_kwargs = _extra_step_kwargs(scheduler, None)
+    chunks = [slice(start, min(start + batch, length)) for start in range(0, length, batch)]
+
+    for t in timesteps:
+        anchor = _noised(scheduler, source, local["base_noise"], t)
+        image_latents = torch.where(local["image_region"], image_latents, anchor[:length])
+        if fixed:
+            mask_latents = fixed_rows
+        else:
+            mask_latents = torch.where(local["mask_region"], mask_latents, anchor[length:])
+        image_parts, mask_parts = [], []
+        for rows in chunks:
+            states = torch.cat([emb[rows] for emb in embeddings], dim=0)
+            z_rows = torch.cat([z_pre[rows], z_pre[rows]], dim=0)
+            m_rows = torch.cat([m_pre[rows], m_pre[rows]], dim=0)
+            image_eps, mask_eps = _guided_eps(unet, scheduler, t, image_latents[rows], mask_latents[rows], z_rows,
+                                              m_rows, states, guidance_scale,
+                                              fixed_rows[rows] if fixed else None)
+            image_parts.append(image_eps)
+            mask_parts.append(mask_eps)
+        image_eps, mask_eps = torch.cat(image_parts), torch.cat(mask_parts)
+        if tv is not None:
+            image_eps, _ = tv.step(image_latents, image_eps, t, scheduler)
+        stepped = scheduler.step(torch.cat([image_eps, mask_eps], dim=0), t,
+                                 torch.cat([image_latents, mask_latents], dim=0), **step_kwargs, return_dict=False)[0]
+        image_latents, mask_latents = stepped[:length], stepped[length:]
+        if fixed:
+            mask_latents = fixed_rows
+    image_latents = torch.where(local["image_region"], image_latents, local["source_image"])
+    if fixed:
+        mask_latents = local["source_mask"]
+    else:
+        mask_latents = torch.where(local["mask_region"], mask_latents, local["source_mask"])
+    if not (bool(torch.isfinite(image_latents).all()) and bool(torch.isfinite(mask_latents).all())):
+        raise FloatingPointError("Localized sampling produced non-finite latents")
     return image_latents, mask_latents
 
 

@@ -1,0 +1,148 @@
+{
+  "experiment": "EXP-2026-013",
+  "version": "ab-v1",
+  "card": "experiments/registry/EXP-2026-013.md",
+  "card_section": "Đề xuất A + B, 2026-12-03",
+  "status": "frozen 2026-12-03: plan A + B approved by the researcher on 2026-12-03, with the decisions below; grids, margins and floors are engineering choices, not clinical thresholds",
+  "supersedes": "configs/experiments/EXP-2026-013.json (draft 2026-12-01, A only on W4): kept for traceability, not used by this run",
+  "decisions_2026_12_03": {
+    "1_p_controls": "phase 2 builds P-end and P-budget for both B strengths (four P arms); each B arm is judged against the P arms of its own lambda; phase 3 carries only the selected lambda_B's two P arms into full safety",
+    "2_w4_slices": "W4 compatibility keeps e_eval.volume_inputs unchanged (every slice touching E, no halo); the 2-slice halo applies only to the full-extent fixed-mask recipes",
+    "3_finalists": "Finalist 1 is the provisional winner under section 9. If it is AB, finalist 2 is the better of the already-selected eligible A-only and B-only candidates by point-estimate G. If finalist 1 is A-only or B-only, finalist 2 is the selected candidate of the other mechanism. Finalist 2 must reach at least REDUCED and pass the common A08 guards; otherwise evaluate one finalist only. Freeze the finalist IDs before cavity/RN safety, without reopening the parameter grid. Break ties by weaker intervention within a mechanism, then lower profiled runtime, then stable arm ID. P-controls receive safety separately and do not count toward the two-UNet-finalist limit.",
+    "4_solver_cap": "B in the loop: at most 1000 primal-dual iterations; reaching the cap without the gap is a solver failure",
+    "5_p_solver_cap": "P-end and P-budget: at most 20000 iterations, same tau, sigma, theta and tolerance (fixture check 2026-12-03: P-budget at 1.95 needed up to 9462 iterations on 160-slice step chains; B strengths at most 124)",
+    "6_b_against_p": "IN_LOOP_NOT_JUSTIFIED removes B from AB and from the finalists; the P arms of that lambda still get full safety as a comparator. B against P INCONCLUSIVE because P's safety is not established: B continues with that label. Both P arms with a determined safety failure: B is judged against Z0 only",
+    "7_winner": "the provisional winner without a kept AB: the higher reading first (Z_ACCEPTABLE_DEV before REDUCED), then the smaller point-estimate G, then the tie rule of decision 3"
+  },
+  "inherits": {
+    "session0": "configs/experiments/EXP-2026-011.json block session0 (level f 0.5, cavity value 0.8, ring 3 mm, VAE-check limits, seeds, scenario seed base 2026, false-bright regions)",
+    "r2": "configs/experiments/EXP-2026-011_r2.json (k = 3% residual share, min piece voxels 50)",
+    "d2": "configs/experiments/EXP-2026-008_d2.json (starts, tolerances)",
+    "exp001": "configs/experiments/EXP-2026-001.json (representation, sampling, evaluation ROI)",
+    "exp010": "configs/experiments/EXP-2026-010.json (K1 run, text class names)",
+    "exp012": "configs/experiments/EXP-2026-012.json (roughness readouts, kept as metric version EXP-2026-012)"
+  },
+  "model": {
+    "k1_tag": "K1_r1",
+    "step": 1000,
+    "num_inference_steps": 50,
+    "guidance_scale": 7.5,
+    "eta": 0.0,
+    "t_start": "main",
+    "t_start_value": 501,
+    "expected_timesteps": 26
+  },
+  "dev": {
+    "expected_heldout": {"RHUH": 3, "LUMIERE": 4},
+    "labels": "V1 to V3 RHUH validation, V4 to V7 LUMIERE development (e_series.heldout_labels); scenario seed 2026 + rank in sorted label order",
+    "seeds": [11, 22, 33],
+    "min_eligible": 6,
+    "both_cohorts": true,
+    "not_used": "RHUH test; the 8 same-week LUMIERE test pairs"
+  },
+  "recipes": {
+    "continuity": {"arm": "A08", "mask": "soft_A08", "cavity_value": 0.8, "extent": "first to last slice touching E", "halo_slices": 2, "protection": "none", "scoring": "full extent"},
+    "cavity": {"arms": ["A08", "B"], "extent": "as continuity", "halo_slices": 2, "protection": "none", "reuse": "A08 of the continuity recipe when the recipe, slices and noise match"},
+    "rn": {"arms": ["R", "N"], "k": 0.03, "slab_slices": 12, "min_piece_voxels": 50, "expected_labels": ["V2", "V3", "V4", "V5", "V6", "V7"], "protection_mm": 3.0, "protection": "the residual pieces dilated by 3 mm, one map for R and N"},
+    "w4": {"inputs": "e_eval.volume_inputs unchanged (no halo)", "protection": "none", "arms": ["Z0", "final"]}
+  },
+  "arms": {
+    "Z0": {"noise_rho": 0.0, "lam": 0.0, "mechanism": "baseline"},
+    "A05": {"noise_rho": 0.5, "lam": 0.0, "mechanism": "A"},
+    "A09": {"noise_rho": 0.9, "lam": 0.0, "mechanism": "A"},
+    "A10": {"noise_rho": 1.0, "lam": 0.0, "mechanism": "A", "pilot_only": true},
+    "B025": {"noise_rho": 0.0, "lam": 0.025, "mechanism": "B"},
+    "B075": {"noise_rho": 0.0, "lam": 0.075, "mechanism": "B"}
+  },
+  "noise": {
+    "process": "AR(1) per latent cell along the slices: e_0 = eta_0, e_s = rho e_(s-1) + sqrt(1 - rho^2) eta_s; image and mask rows filtered separately, over the whole slice list before batching",
+    "dz_mm": 1.0,
+    "e_fold_mm": {"0.5": 1.44, "0.9": 9.49}
+  },
+  "tv": {
+    "lam_grid": [0.025, 0.075],
+    "h0_mm": 1.0,
+    "dz_mm": 1.0,
+    "erode_mm": 1.0,
+    "protect_mm": 3.0,
+    "cell": 8,
+    "cell_rule": "a latent cell is eligible only when all 8 x 8 of its model-grid pixels are (nearest crop_forward of the frame region)",
+    "edge_rule": "both cells eligible, on consecutive real slices; open ends",
+    "support": "pre-op core eroded by 1 mm (physical distance to the outside of the core > 1 mm), inside the crop coverage and the pre-op foreground, edit weight 1; minus the protection of the recipe",
+    "scale": {"cohort": "the 24 accepted RHUH training patients (frozen split, policy v1)", "image": "pre-op image on the working grid, clipped to [0, 1], posterior mean times the scaling factor", "valid": "cells whose 8 x 8 pixels all lie in the crop coverage and the pre-op foreground", "max_cells": 4096, "seed": 20261203, "floor": 0.001, "iqr_to_sd": 1.349},
+    "solver": {"tau": 0.24, "sigma": 0.24, "theta": 1.0, "max_iterations": 1000, "tolerance": 0.0001},
+    "p_solver": {"tau": 0.24, "sigma": 0.24, "theta": 1.0, "max_iterations": 20000, "tolerance": 0.0001}
+  },
+  "p_controls": {
+    "source": "the final image latents of the Z0 unit of the same recipe, patient and seed; no new UNet sampling",
+    "end": "lambda_B once",
+    "budget": "K x lambda_B once (K = the timesteps actually run)",
+    "phase2": "for both B strengths",
+    "phase3": "for the selected lambda_B, on every safety recipe"
+  },
+  "metrics": {
+    "version": "EXP-2026-013-ab-v1",
+    "spacing_mm": [1.0, 1.0, 1.0],
+    "roi": "interior (all 6 face neighbours) of the pre-op core inside the crop coverage, the pre-op foreground, the post-op foreground and the post-op support, over the generated extent; the same voxels for every arm of a patient",
+    "min_voxels": 500,
+    "yx_floor": 0.001,
+    "max_missing_coverage": 0.05,
+    "units": "f = (value - mu) / (brain - mu) with the patient's pre-op levels for every generated image; each real reference with its own levels",
+    "references": ["pre", "post", "pre_grid", "post_grid"],
+    "primary": "G = exp(mean over patients of the seed-mean of log r_z(method) - log r_z(Z0))",
+    "g_target_upper": 0.80,
+    "g_reduced_upper": 1.0,
+    "band": {"upper": 1.25, "lower": 0.80},
+    "texture_ratio_lower": 0.90,
+    "oversmooth_factor": 0.5,
+    "boundary": {"band_mm": 1.0, "ratio_lower": 0.90, "min_voxels": 500, "definition": "median |grad f . n| over the voxels within 1 mm of the scenario cavity's boundary (both sides) whose 6 face neighbours lie in the ROI support; n the unit gradient of the signed distance to the scenario cavity (pre-op core inside M); central differences in mm"},
+    "cavity_retention": 0.8,
+    "ret_retention": 0.8,
+    "abs_contrast_change_lower": -0.05,
+    "far_control_increase_upper": 0.05,
+    "target_mae_increase_upper": 0.01,
+    "diversity_ratio_lower": 0.50,
+    "identity_max": 1e-06,
+    "drift": "raw decode outside E against the scaffold's own round trip, E-eval ratio flag 2.0 and floor 0.001; reported",
+    "majority": "at least ceil(2n/3) patients with a point-estimate decrease of r_z and no new severe-oversmooth flag"
+  },
+  "phase1_gate": {
+    "threshold": 1.25,
+    "readouts": ["median z of Z0 / largest real median z", "p95 z of Z0 / largest real p95 z"],
+    "rule": "both upper CI95 <= 1.25: Z_SMOOTHING_NOT_INDICATED, stop; median lower CI95 > 1.25: run A and B; median point > 1.25 with the CI on both sides: run A and B, the baseline diagnosis INCONCLUSIVE; median upper <= 1.25 while p95 is not: stop, fix and freeze a tail endpoint first; otherwise stop at Z0 and review the card"
+  },
+  "selection": {
+    "a_order": ["A05", "A09"],
+    "b_order": ["B025", "B075"],
+    "b_against_p_upper": 0.95,
+    "ab_against_single_upper": 0.95,
+    "max_unet_finalists": 2,
+    "readings": ["TECHNICAL_FAIL", "HARM", "INCONCLUSIVE", "REDUCED", "Z_ACCEPTABLE_DEV"],
+    "promotion": "PROMOTE_RESEARCH_SAMPLER only, for a final sampler whose full reading is Z_ACCEPTABLE_DEV"
+  },
+  "bootstrap": {"resamples": 10000, "seed": 20261103, "stratified_by": "cohort"},
+  "replay": {"raw_image": 0.0001, "label_voxels": 10, "fixed_mask_labels": "unchanged"},
+  "pilot": {
+    "cohort": "the 24 accepted RHUH training patients",
+    "rule": "the full extent's slice count: the patient nearest the median (the lower one on a tie, then the earlier ID) and the largest (the earlier ID on a tie), chosen before any sampling",
+    "seed": 11,
+    "arms": ["Z0", "A05", "A09", "A10", "B025", "B075"],
+    "recipe": "continuity",
+    "parity": ["continuity (fixed mask)", "w4 (free mask)"]
+  },
+  "batch": {"pairs": 6, "fallback": [3, 1]},
+  "storage": {
+    "drive_base": ["RHUH-GBM", "synthesis"],
+    "drive_run": ["EXP-2026-013", "z_consistency"],
+    "local": "data/RHUH-GBM/synthesis/EXP-2026-013/z_consistency/<RUN_TAG>",
+    "unit": "(recipe, patient, arm, seed) with phase, slice list, noise, scale, support, config and checkpoint hashes; attempt folders, a COMPLETE manifest written last; resume only when every hash matches"
+  },
+  "review": {
+    "volumes": 14,
+    "arms": ["Z0", "final"],
+    "seed": 11,
+    "blinded": true,
+    "rubric": {"slice_stripes": "0-3", "texture_loss": "0-3", "abnormal_cavity_wall": "0-3", "anatomy_change_outside_allowed": "0-3", "ret_visible": ["seen", "not seen", "not assessable"]},
+    "without_reader": "NOT_REVIEWED"
+  }
+}

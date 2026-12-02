@@ -30,6 +30,8 @@ from .working_grid import crop_image, image_back
 _CROSS = ndimage.generate_binary_structure(3, 1)
 REAL = ("pre", "post", "pre_grid", "post_grid")
 IMAGE_AND_MASK = ("image_session0", "image_w4", "mask_w4")
+METRIC_VERSION_012 = "EXP-2026-012"  # every readout above ``absolute_readout``, unchanged
+METRIC_VERSION = "EXP-2026-013-ab-v1"  # the readouts of EXP-2026-013 A + B (``absolute_readout`` and below)
 
 
 # ---------------------------------------------------------------------------------------------- readouts ----
@@ -341,6 +343,100 @@ def summary(session0, w4, cohort_of, decision):
     return _round(out)
 
 
+# ------------------------------------------------------------------- EXP-2026-013 A + B: absolute readouts ----
+
+def check_unit_spacing(spacing, tolerance=1e-6):
+    """The new readouts are defined on the isotropic 1-mm frame only (card 8.2)."""
+    spacing = tuple(float(s) for s in spacing)
+    if len(spacing) != 3 or any(abs(s - 1.0) > tolerance for s in spacing):
+        raise ValueError(f"The readouts need a 1 x 1 x 1 mm frame, got spacing {spacing}")
+    return spacing
+
+
+def absolute_readout(f_image, voxels, *, spacing, min_voxels, yx_floor):
+    """``roughness`` (r_z, r_yx and the z tail, f units per 1-mm step) on the 1-mm frame, tagged with the metric
+    version. None below ``min_voxels``. A generated r_z of 0 is returned as such (flat), never floored."""
+    check_unit_spacing(spacing)
+    out = roughness(f_image, voxels, min_voxels=min_voxels, yx_floor=yx_floor)
+    return None if out is None else dict(out, metric_version=METRIC_VERSION)
+
+
+def reference_band(references):
+    """``{"min", "max", "min_p95", "max_p95", "usable"}`` over the four real references' r_z (and z_p95). Usable only
+    when all four exist and are finite and positive on the same voxels (card 8.2); otherwise NA-band."""
+    rows = [references.get(name) for name in REAL]
+    if any(r is None for r in rows):
+        return {"usable": False, "reason": "a real reference is below the voxel floor"}
+    zs, p95 = [r["z"] for r in rows], [r["z_p95"] for r in rows]
+    if not all(np.isfinite(v) and v > 0 for v in zs + p95):
+        return {"usable": False, "reason": "a real reference is zero or not finite"}
+    return {"usable": True, "min": float(min(zs)), "max": float(max(zs)), "min_p95": float(min(p95)),
+            "max_p95": float(max(p95))}
+
+
+def boundary_geometry(cavity, usable, spacing, band_mm):
+    """The scenario cavity's boundary band and its normals, from pre-op and scenario inputs only.
+
+    ``band``: voxels within ``band_mm`` of the boundary on either side (distance to the other side), whose six face
+    neighbours all lie in ``usable``, so central differences are defined. ``normals`` [3, Z, Y, X]: the unit gradient
+    of the signed distance (positive outside the cavity), in mm. Fixed before any output is read.
+    """
+    check_unit_spacing(spacing)
+    cavity, usable = np.asarray(cavity, bool), np.asarray(usable, bool)
+    if not cavity.any() or cavity.all():
+        return {"band": np.zeros(cavity.shape, bool), "normals": np.zeros((3,) + cavity.shape)}
+    outside = ndimage.distance_transform_edt(~cavity, sampling=spacing)
+    inside = ndimage.distance_transform_edt(cavity, sampling=spacing)
+    signed = np.where(cavity, -inside, outside)
+    band = (cavity & (inside <= band_mm + 1e-9)) | (~cavity & (outside <= band_mm + 1e-9))
+    band &= interior(usable)
+    grad = np.stack(np.gradient(signed, *spacing))
+    norm = np.sqrt((grad ** 2).sum(axis=0))
+    normals = np.divide(grad, norm, out=np.zeros_like(grad), where=norm > 0)
+    band &= norm > 0
+    return {"band": band, "normals": normals}
+
+
+def normal_gradient(f_image, geometry, *, min_voxels):
+    """Median |grad f . n| over the boundary band (f units per mm); None below ``min_voxels`` band voxels."""
+    band = geometry["band"]
+    n = int(band.sum())
+    if n < min_voxels:
+        return None
+    f = np.asarray(f_image, np.float64)
+    box = _box(band)
+    grads = np.stack(np.gradient(f[box]))  # spacing 1 mm, checked in boundary_geometry
+    values = np.abs((grads * geometry["normals"][(slice(None),) + box]).sum(axis=0))[band[box]]
+    if not np.isfinite(values).all():
+        raise FloatingPointError("Non-finite gradient in the boundary band")
+    return {"voxels": n, "median": float(np.median(values)), "metric_version": METRIC_VERSION}
+
+
+def region_iqr(f_image, region, *, min_voxels):
+    """IQR of f over ``region`` (the cavity's texture); None below ``min_voxels``."""
+    region = np.asarray(region, bool)
+    if int(region.sum()) < min_voxels:
+        return None
+    values = np.asarray(f_image, np.float64)[region]
+    if not np.isfinite(values).all():
+        raise FloatingPointError("Non-finite values in the IQR region")
+    q1, q3 = np.percentile(values, [25, 75])
+    return float(q3 - q1)
+
+
+def seed_spread(f_images, region, *, min_voxels):
+    """Mean over seed pairs of the mean |difference| of f inside ``region`` (seed diversity); None below the floor."""
+    region = np.asarray(region, bool)
+    images = [np.asarray(image, np.float64) for image in f_images]
+    if int(region.sum()) < min_voxels or len(images) < 2:
+        return None
+    pairs = [(a, b) for k, a in enumerate(images) for b in images[k + 1:]]
+    values = [float(np.abs(a[region] - b[region]).mean()) for a, b in pairs]
+    if not np.isfinite(values).all():
+        raise FloatingPointError("Non-finite values in the seed-spread region")
+    return float(np.mean(values))
+
+
 # ------------------------------------------------------------------------------------------------ figures ----
 
 def spliced(full, part, start):
@@ -394,6 +490,8 @@ def patient_figure(path, panels, core, *, window, margin_mm, spacing=(1.0, 1.0, 
     return path
 
 
-__all__ = ["REAL", "decide", "grid_round_trip", "interior", "label_change", "log_excess", "patient_figure", "pooled",
-           "post_label", "reading", "roughness", "session0_patient", "slab_image", "spliced", "summary",
-           "w4_patient", "zone_slices"]
+__all__ = ["METRIC_VERSION", "METRIC_VERSION_012", "REAL", "absolute_readout", "boundary_geometry",
+           "check_unit_spacing", "decide", "grid_round_trip", "interior", "label_change", "log_excess",
+           "normal_gradient", "patient_figure", "pooled", "post_label", "reading", "reference_band", "region_iqr",
+           "roughness", "seed_spread", "session0_patient", "slab_image", "spliced", "summary", "w4_patient",
+           "zone_slices"]

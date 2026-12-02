@@ -23,16 +23,25 @@ ARM_B = dict(ARM_A, mask="start_empty")
 CAVITY_ID = 1
 
 
-def test_inputs(arrays, test_cfg, d2_cfg, rank):
-    """``scenario_inputs`` on the test slab, plus the level start image, the cavity mask and the cavity prompts."""
+def test_inputs(arrays, test_cfg, d2_cfg, rank, *, slab=None):
+    """``scenario_inputs`` on the test slab, plus the level start image, the cavity mask and the cavity prompts.
+
+    ``slab`` (EXP-2026-013: the full z extent) is an explicit ``(start, slices)``; by default the
+    ``test_cfg["slab_slices"]`` slices with the largest pre-op core (``choose_slab``), as before.
+    """
     pre_label = np.asarray(arrays["pre_label"])
-    slab_start, _ = choose_slab(pre_label, test_cfg["slab_slices"])
+    if slab is None:
+        slab_start, slices = choose_slab(pre_label, test_cfg["slab_slices"])[0], test_cfg["slab_slices"]
+    else:
+        slab_start, slices = int(slab[0]), int(slab[1])
+        if slab_start < 0 or slices < 1 or slab_start + slices > pre_label.shape[0]:
+            raise ValueError(f"The slab {slab} does not fit the frame's {pre_label.shape[0]} slices")
     rs = test_cfg["residual_scenario"]
-    cfg = {"slab": {"slices": test_cfg["slab_slices"]}, "tolerances": d2_cfg["tolerances"],
+    cfg = {"slab": {"slices": slices}, "tolerances": d2_cfg["tolerances"],
            "residual_scenario": {"n_pieces": rs["n_pieces"], "volume_ml": rs["volume_ml"],
                                  "seed": rs["scenario_seed_base"] + int(rank), "seed_region": "slab"}}
     inputs = scenario_inputs(arrays, slab_start, cfg)
-    zs = slice(slab_start, slab_start + test_cfg["slab_slices"])
+    zs = slice(slab_start, slab_start + slices)
     pre = np.asarray(arrays["pre_image"], np.float32)
     foreground = np.asarray(arrays["pre_foreground"], bool)
     mu = fill_value(pre, foreground)

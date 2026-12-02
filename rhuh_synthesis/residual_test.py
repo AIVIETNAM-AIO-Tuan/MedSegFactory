@@ -41,18 +41,19 @@ GATE1_STATS = ("level", "iqr", "boundary")
 
 # ------------------------------------------------------------------------------------------------ inputs ----
 
-def session_inputs(arrays, test_cfg, d2_cfg, rank, *, cavity_value, ring_mm):
+def session_inputs(arrays, test_cfg, d2_cfg, rank, *, cavity_value, ring_mm, slab=None):
     """``cavity_test.test_inputs`` plus the soft cavity maps, the residual-scenario prompts and the readout regions.
 
     Frame-space, cut to the slab. ``soft_p["full"]`` is ``cavity_value`` on the core inside M (arm A08);
     ``soft_p["carved"]`` the same without the pieces (arms R and N). Regions: ``ring`` (within ``ring_mm`` of the
     pieces, outside them) and ``shell`` (``core_signal.wall_region``). The far tissue comes from ``far_region``.
+    ``slab`` passes to ``test_inputs`` (an explicit ``(start, slices)``; by default session 0's slab).
     """
     from .cavity_test import test_inputs
 
     if not 0.0 < cavity_value <= 1.0:
         raise ValueError("cavity_value must lie in (0, 1]")
-    inputs = test_inputs(arrays, test_cfg, d2_cfg, rank)
+    inputs = test_inputs(arrays, test_cfg, d2_cfg, rank, slab=slab)
     core, pieces, mask_region = inputs["core"], inputs["pieces"], inputs["mask_region"]
     full = (core & mask_region).astype(np.float32) * np.float32(cavity_value)
     carved = np.where(pieces, 0.0, full).astype(np.float32)

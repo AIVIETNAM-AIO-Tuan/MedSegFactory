@@ -14,7 +14,8 @@ anything is installed.
 """
 
 # CPU work: data, geometry, registration and manifests. ``manifest`` imports pydicom through ``rhuh_qc.dicom``.
-DATA = ("nibabel>=5.3,<6", "SimpleITK==2.5.6", "pydicom>=3,<4")
+# ``z_consistency``'s viewer imports ipywidgets, with the bound requirements-qc.txt installs for the QC viewer.
+DATA = ("nibabel>=5.3,<6", "SimpleITK==2.5.6", "pydicom>=3,<4", "ipywidgets>=7.8,<9")
 
 # GPU work with the MedSegFactory model, pinned as in the Stage 5 notebooks.
 MODEL = ("diffusers==0.40.0", "transformers==5.17.0", "accelerate==1.15.0", "scikit-image>=0.25")
