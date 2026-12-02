@@ -2,7 +2,7 @@
   "experiment": "EXP-2026-011",
   "version": "part 1 (E4): K1 + pre-op enhancing rows",
   "card": "experiments/registry/EXP-2026-011.md",
-  "status": "drafted 2026-12-02; approved by the researcher the same day with the review's corrections (4 of 20 pairs, session 2 on a and d, 80% retention floor); open before implementation: open.retention_form and open.comparator_device",
+  "status": "frozen 2026-12-02: drafted and approved the same day with the review's corrections (4 of 20 pairs, session 2 on a and d, 80% retention floor); both open choices settled by the researcher as recommended (paired retention interval; K1's arms replayed on the same GPU in the same session)",
   "trigger": "session 0 r2 read FAIL at the primary share (k = 3%)",
   "training": {
     "recipe": "K1 (EXP-2026-010 run K1: r2 recipe with soft cavity targets), unchanged except for the E4 pairs",
@@ -15,79 +15,151 @@
     "pairs_per_update": 20,
     "microbatch_pairs": 4,
     "accumulation": 5,
-    "checkpoints": [500, 1000],
-    "text_class_names": {"1": "resection cavity"},
+    "checkpoints": [
+      500,
+      1000
+    ],
+    "text_class_names": {
+      "1": "resection cavity"
+    },
     "loss_weights": "equal for every active row (image and mask rows of both sources)"
   },
   "e4_rows": {
     "source": "export_v1/train, the 24 RHUH training members of acceptance_policy_v1; never validation or test",
     "expected_rows": 1086,
-    "rows_per_patient_range": [23, 62],
+    "rows_per_patient_range": [
+      23,
+      62
+    ],
     "slices": "every working-grid slice whose pre-op label holds ID 3",
     "image_target": "pre_image",
     "mask_target": "pre_label with ID 1 set to 0; IDs 2 and 3 kept",
     "condition": "z_pre and m_pre set to zero",
-    "organ_phrase": {"replace": "early postoperative brain T1ce mri", "with": "preoperative brain T1ce mri"},
+    "organ_phrase": {
+      "replace": "early postoperative brain T1ce mri",
+      "with": "preoperative brain T1ce mri"
+    },
     "prompts": "K1's target-informed class prompts from the mapped pre-op label; K1's text dropout",
-    "cache_manifest": ["patient", "slice", "row_sha256", "rows_per_patient", "lineage_sha256"]
+    "cache_manifest": [
+      "patient",
+      "slice",
+      "row_sha256",
+      "rows_per_patient",
+      "lineage_sha256"
+    ]
   },
   "sampler": {
     "denominator": "slice pairs",
     "e4_pairs_per_update": 4,
     "e4_microbatch": "the fifth of five",
+    "e4_positions": [
+      4
+    ],
     "postop_pairs_per_update": 16,
     "e4_draw": "patient uniform over the 24, then slice uniform among its pre-op ID-3 slices",
     "e4_stream": "numpy.random.default_rng([2026, 4])",
+    "e4_seed": [
+      2026,
+      4
+    ],
     "postop_draw": "K1's SliceSampler, unchanged (positive_pool_probability 0.5)",
-    "expected_draws": {"e4": 4000, "postop": 16000, "postop_positive_approx": 2330, "k1_postop_positive_approx": 2900},
-    "logged": ["source of every pair", "draws per patient and source", "ID-3 pixel counts of the mask targets by source"]
+    "expected_draws": {
+      "e4": 4000,
+      "postop": 16000,
+      "postop_positive_approx": 2330,
+      "k1_postop_positive_approx": 2900
+    },
+    "logged": [
+      "source of every pair",
+      "draws per patient and source",
+      "ID-3 pixel counts of the mask targets by source"
+    ]
   },
   "session1": {
-    "vae_check_e4": {"id3_dice_min_per_patient": 0.8, "on_failure": "BLOCKED until explained"},
-    "smoke_test": ["one update with the 4/16 composition", "finite loss", "finite gradients"]
+    "vae_check_e4": {
+      "id3_dice_min_per_patient": 0.8,
+      "on_failure": "BLOCKED until explained"
+    },
+    "smoke_test": [
+      "one update with the 4/16 composition",
+      "finite loss",
+      "finite gradients"
+    ],
+    "smoke_seed": 99,
+    "smoke_note": "own numpy and torch streams and a copy of the sampler, so the run's draws are untouched; no optimizer step"
   },
   "session2": {
     "matched_to": "session0_r2a at k = 0.03: patients V2-V7 (V1 NA), pieces, seeds [11, 22, 33], support, prompts, level start",
-    "bootstrap": {"resamples": 10000, "seed": 20261103, "stratified_by": "cohort"},
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 20261103,
+      "stratified_by": "cohort"
+    },
     "delta": 0.87216,
     "a": "K1+E4 pooled R - N at the pieces",
     "d": "pooled per-patient a_E4 - a_K1",
     "readings": {
       "ADVANCE": "lower(a) > delta and lower(d) > 0 and median absolute contrast of R >= delta and |pooled control| < 0.5 delta",
       "WEAK": "lower(d) > 0 and upper(a) < delta; E4 stops; E1 needs its own decision",
-      "INCONCLUSIVE": "the interval of a contains delta; E4 stops",
+      "INCONCLUSIVE": "the interval of a contains delta, or lower(a) > delta while lower(d) <= 0 (gain over K1 unproven); E4 stops",
       "NO_GAIN": "upper(a) < delta and lower(d) <= 0; E4 stops, recipe rejected",
       "GUARDRAIL": "a and d clear, absolute contrast or control fails; E4 stops",
       "BLOCKED": "session 0's technical rules"
     },
-    "minimum_gain": null
+    "minimum_gain": null,
+    "k1_comparator": "K1's R and N at k = 0.03 on V1-V7, replayed in session 2 on the same GPU; part A's A100 record compared descriptively, not used in d",
+    "device_check_tolerance": 0.005
   },
   "session3": {
     "only_after": "ADVANCE",
     "retention": {
-      "arms": ["A08", "B"],
+      "arms": [
+        "A08",
+        "B"
+      ],
       "cavity_value": 0.8,
       "start_level": 0.5,
       "patients": "all seven",
       "reference": "K1 B - A08 per patient (mean 0.7802)",
       "floor_share": 0.8,
       "pooled_point_floor": 0.624,
-      "form": "open.retention_form",
-      "reported": ["interval", "per patient A08 and B core levels of both models"]
+      "form": "paired interval: lower 95% bound of the pooled per-patient (B-A08)_E4 - 0.8 (B-A08)_K1 > 0, same bootstrap",
+      "reported": [
+        "interval",
+        "per patient A08 and B core levels of both models"
+      ],
+      "k1_comparator": "K1's A08 and B replayed in session 3 on the same GPU"
     },
-    "also": ["false-bright check (session 0 rule)", "memorization with a bank adding the E4 pre-op slices", "W4 and the E-eval guardrails (frozen from existing definitions before session 3 runs)"]
+    "also": [
+      "false-bright check (session 0 rule)",
+      "memorization with a bank adding the E4 pre-op slices",
+      "W4 and the E-eval guardrails (frozen from existing definitions before session 3 runs)"
+    ]
   },
   "fallback_if_retention_fails": "not designed: the latent MSE mixes the RGB class channels, so the ID-1 channel cannot be left out; a fallback needs its own card",
   "promote": "ADVANCE and session 3 guardrails; provisional until a second training seed (2027)",
   "w1r": "prespecified RQ3 comparator whatever E4 shows",
-  "open": {
-    "retention_form": {
-      "recommended": "paired interval: lower 95% bound of pooled per-patient (B-A08)_E4 - 0.8 (B-A08)_K1 > 0",
-      "alternative": "point rule: pooled mean >= 0.624"
+  "settled": {
+    "date": "2026-12-02",
+    "retention_form": "paired interval: lower 95% bound of pooled per-patient (B-A08)_E4 - 0.8 (B-A08)_K1 > 0",
+    "comparator_device": "replay K1's arms in the same session on the same GPU (R and N at 3% in session 2; A08 and B in session 3); A100 records compared descriptively"
+  },
+  "runs": {
+    "session1": {
+      "tag": "K1E4_r1",
+      "out": [
+        "EXP-2026-011",
+        "part1",
+        "K1E4_r1"
+      ]
     },
-    "comparator_device": {
-      "recommended": "replay K1's arms in the same session on the same GPU (R and N at 3% in session 2; A08 and B in session 3); A100 records compared descriptively",
-      "alternative": "run sessions 2 and 3 on an A100 and reuse the K1 records"
+    "session2": {
+      "tag": "part1_s2_r1",
+      "out": [
+        "EXP-2026-011",
+        "part1",
+        "part1_s2_r1"
+      ]
     }
   }
 }

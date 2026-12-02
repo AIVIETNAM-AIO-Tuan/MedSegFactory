@@ -1029,3 +1029,36 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - the retention rule's form (Claude recommends a paired interval);
   - the K1 comparator's device (Claude recommends replaying K1's arms on the same GPU in the same session).
 - Next: implementation, after both choices.
+
+## 2026-12-02 - Part 1 (E4) frozen and implemented for sessions 1 and 2
+
+- The researcher settled both open choices as Claude recommended ("được làm đi"):
+  - retention (session 3) by a paired interval: lower 95% bound of the pooled per-patient
+    `(B − A08)_E4 − 0.8 × (B − A08)_K1` > 0;
+  - K1's needed arms replayed in the same session on the same GPU (R and N at 3% in session 2; A08 and B in
+    session 3). Part A's A100 values are compared descriptively only.
+- Card and config marked frozen. One clarification added at the freeze: `a` clearing δ while the interval of `d`
+  reaches 0 reads INCONCLUSIVE (gain unproven); the draft left this case unnamed.
+- Code: `rhuh_synthesis/e4_rows.py`.
+  - E4 rows: pre-op ID-3 slices of the 24 training patients on K1's grid; ID 1 set to 0; `z_pre`, `m_pre` zero;
+    "preoperative" organ phrase; mask encoded through K1's soft-cavity path with p = 0.
+  - A training view joins K1's unchanged post-op cache and the E4 cache, with checks (codec, prompts, conditions,
+    tags, no shared item).
+  - `MixedSampler` gives `training.train` 4 post-op microbatches from K1's own sampler and 1 E4 microbatch per update;
+    K1's training code is unchanged. Exact resume through checkpoints holds.
+  - Session 1 checks: K1's gate, the E4 VAE check (ID-3 Dice ≥ 0.8 per patient), a smoke test on a sampler copy, the
+    rebuilt post-op cache's lineage equal to K1's, the step-0 weights equal to K1's, 1,086 rows (23–62 each), and
+    4,000/16,000 draws.
+  - Session 2 reading (`session2_reading`) and a descriptive device check against part A.
+- Notebooks: `notebooks/RHUH_GBM_Colab_part1_s1_train.ipynb` (tag K1E4_r1) and
+  `notebooks/RHUH_GBM_Colab_part1_s2_rn.ipynb` (tag part1_s2_r1). Session 3 is written only after ADVANCE.
+- Verification on the laptop (not GPU runs):
+  - local tests: 23 for `e4_rows`, 78 with the neighbouring training and session 0 suites, all passing;
+  - mutation check: 45 of 46 distinct mutants caught; the one miss is equivalent (another clause still enforces
+    the row count);
+  - CPU dry runs of both notebooks' data, train, sampling and save cells with tiny random models: session 1 on 2 real
+    training patients (2 updates of 4 E4 + 16 post-op pairs, checkpoints, exposure, record); session 2 after a
+    part A stand-in on the same tiny model, where K1's replay matched it exactly (largest gap 0) and every scenario
+    matched. The numbers mean nothing; the wiring holds. The setup cells (Drive, Hugging Face) were checked
+    statically only.
+- Next: the researcher runs session 1 on a G4, then session 2.

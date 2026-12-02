@@ -1683,3 +1683,12 @@ after run r1.
 - The plan's retention fallback was found unbuildable as written. It is recorded as not designed, rather than kept as
   a promise.
 - W1r stays a prespecified RQ3 comparator whatever E4 shows.
+
+## 2026-12-02 - Part 1 (E4) frozen: paired retention interval, same-GPU K1 comparator
+
+- The researcher approved both remaining choices as recommended. Retention is read as a noninferiority question with a
+  paired interval. K1's comparator arms are replayed on the same GPU in the same session, so `d` and retention never
+  compare models across devices.
+- Clarified at the freeze: when `a` clears δ but the gain over K1 is unproven, the reading is INCONCLUSIVE.
+- E4 is added without changing K1's training code: a sampler serves the fifth microbatch from E4 rows, and the
+  post-op cache must hash to K1's lineage before training starts.
