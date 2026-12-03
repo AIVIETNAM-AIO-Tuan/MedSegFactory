@@ -1098,3 +1098,41 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - (b) "Not reducing texture/rET" in the B-vs-P rule: a direct B-vs-P comparison, or B's guards against Z0 (the
     current code)?
 - Next: the researcher answers (a) and (b), then runs the preflight and pilot phase on a GPU.
+
+## 2026-12-03 - EXP-2026-014 approved and implemented; not run
+
+- The researcher asked for EXP-2026-014 to be implemented with every confirmation asked first and nothing added
+  ("hiện thực code theo kế hoạch ... không được tự thêm, tôi không muốn đến cuối cùng vẫn cần xác nhận nữa").
+- Three rounds of questions settled the points the card left open:
+  - the mask stream is free over U = crop coverage × generated slices;
+  - the 5% clip rule applies to scale(K, q) before dilation;
+  - a fixed pre-op spillover ROI, in the researcher's own words;
+  - the minimal post-op reference set;
+  - NIfTI + CSV + viewer for the readers, RHUH off by default;
+  - S0 and S1 as the guards;
+  - no test→dev helper;
+  - a full-resume checkpoint at 250 and weights at 500 per arm, checksum-verified;
+  - the 21 defaults, 7 of them corrected.
+- All of this is in the card's new section 16. The review notes are written into the card's text; the annotated copy
+  stays outside git.
+- Implemented in commit b9fb6c2:
+  - `scaffold_conditioning`: envelopes, SDF, edit field;
+  - `scaffold_conditioning_evaluation`: readouts, guards, review, proposed decision;
+  - `scaffold_conditioning_experiment`: phases D0 to D5, checkpoints verified on Drive, gates, viewer, report;
+  - `ExposureSampler` and the spatial channel in `training`;
+  - `ScenarioSampler` in `localized_wiring`;
+  - the frozen config `configs/experiments/EXP-2026-014.json`.
+- One notebook, `notebooks/RHUH_GBM_Colab_scaffold_conditioning.ipynb`, is pinned to b9fb6c2 and has no outputs.
+  `RUN_PHASE` picks d0, d2, d3, d4a, d4b, review, d4c, report, d5 or d5_gen.
+- Tests actually run on the laptop (CPU):
+  - 38 EXP-2026-014 tests with tiny models: D0 on synthetic patients, D2 end to end, matched training with resume,
+    the SDF diagnostic, generation with H11's aliases, review, gates and report. Their numbers mean nothing.
+  - 148 tests of the related modules.
+  - Static checks of the notebook: names and call signatures.
+  - ruff is not installed: not run.
+- The new tests found three bugs, all fixed before the commit:
+  - the pair training passed the lineage hash where the lineage was expected;
+  - the free-disk check failed when the local run folder did not exist yet;
+  - `shifted_envelope` failed when the shift left the frame.
+- Not run: GPU, real data, K1's real weights. No H11 or H12 result exists.
+- Next: `RUN_PHASE = "d0"` on Colab (a CPU runtime is enough); D2 only after D0 reports OK.

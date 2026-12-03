@@ -1709,3 +1709,32 @@ after run r1.
   - P's runtime includes the VAE decode;
   - promotion needs Z_ACCEPTABLE_DEV and, for a B-containing sampler, a settled B-vs-P comparison.
 - No GPU run yet; nothing here is a measured result.
+
+## 2026-12-03 - EXP-2026-014 approved (three rounds of answers, 21 defaults with 7 corrections); implemented, not run
+
+- The mask stream is free over U = crop coverage × generated slices, in both arms.
+- The 5% clip rule applies to scale(K, q) before dilation; what the dilation loses is reported only.
+- Spillover uses a fixed pre-op ROI: inside F, outside R_union, at least 5 mm from R_union, weight > 0. It reports the
+  raw S1 − S0 MAE with its p95 and voxel count. Below 500 voxels it is NA; above 0.05 f it gives a warning.
+- Reference set: minimal.
+- Review deliverable: NIfTI + CSV + viewer, with `include_rhuh` off by default.
+- S0 and S1 are the guards.
+- No test→dev helper: D0 reports N, and below 6 the run is INCONCLUSIVE.
+- Checkpoints: a full-resume checkpoint at 250 and weights at 500 per arm. Each is verified (local SHA-256,
+  readability, server MD5) before its manifest is written.
+- Corrections to the defaults:
+  - aliases only for the same field;
+  - a rise in the component count is a warning only;
+  - the representation gate keeps the per-patient Dice and retention, and its MAE counts decoded cavity outside the
+    target;
+  - the two-case overfit diagnostic stays and is reset before D3; ORACLE_ENVELOPE is dropped;
+  - guard CIs give PASS, FAIL or INCONCLUSIVE;
+  - the wrong SDF is shifted 10 mm along world x, with a numerical floor on the response;
+  - crop errors are fixed before any GPU work.
+- Implementation readings of the card are listed in its section 16.4, among them:
+  - the D2 fallback recipe goes to both arms;
+  - open gates are fixed once;
+  - the D4c gate has two modes;
+  - an SDF response means at least one case, stream and t responds;
+  - only the seed-2026 models get a reader review.
+- Nothing measured yet.
