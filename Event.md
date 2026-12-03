@@ -1745,3 +1745,10 @@ after run r1.
 - Code is on a dedicated branch/worktree. The Colab entry point is notebooks/RHUH_GBM_Colab_scaffold_preop.ipynb with a fresh run namespace and resolved Git/config lock. Model sampling and NIfTI export have separate completion records, enabling export retries without sampling again.
 - Clinical-review rights and the original held-out patient roles are retained. The implementation does not establish image quality or independent early-postoperative clinical validity.
 - Researcher requested manual Colab hardware assignment. A1 notebook now leaves accelerator type unspecified in its metadata.
+
+## 2026-12-04 - Frozen C_ref representation diagnostic completed
+
+- The approved diagnostic uses the original 24 training roles and frozen p/C_ref. Code and aggregate evidence are kept apart from ignored patient arrays, NIfTI, weights and private run records.
+- Added binary-after-crop and identity controls. Batch-one T16 calibration is archived as r1. The full r2 uses batch two, exact-input caching, float32 posterior means, TF32 disabled and VAE tiling disabled.
+- Hardening before crop improves cavity geometry fidelity while retaining T08/T12 failures and frequent own-input channel MAE failures. All readouts remain reported. Their differing targets/support constrain MAE interpretation.
+- Agreement with rule-derived C_ref is measured. Its anatomical completeness remains unverified. The existing representation stop and patient roles remain in force. A follow-up change needs its own specified experiment.

@@ -1148,3 +1148,13 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Final real-data CPU audit cpu_preflight_20261203_r2 completed on 24 train cases: 7/7 positive coverage PASS, 24/24 latent negative-support PASS, zero R_train voxels outside the crop. Median new/old envelope volumes 75.3435/38.6135 mL. T16 keeps its 7 outside-foreground target voxels in the denominator. All 24 hour strata remain unknown. Report status TRAIN_ONLY, with complete development D0 still pending private LUMIERE data on Colab. Geometry source hashes matched before and after validation.
 - A1 implementation committed as 24c2222ca2196dc1a6c9c61ace83c5c122d3dad3. The new Colab notebook pins this tested code SHA. It uses its dedicated branch and leaves the saved r1 notebook as the historical output record.
 - Removed the A1 notebook accelerator and Colab gpuType metadata at the researcher's request. Cell sources, code pin and outputs are identical; JSON and metadata assertions passed.
+
+## 2026-12-04 - Frozen C_ref representation diagnostic completed
+
+- The researcher approved the soft versus binary C_ref diagnostic. Added its Python module, frozen config and card on codex/scaffold-preop-a1. A hard-after-crop control distinguishes hardening from interpolation.
+- Run cref_probe_20261204_r2 completed all 24 accepted training patients, including seven rET-positive and 17 negative cases. All soft-arm reconstructions reproduced D2 within tolerance. RTX 4050 Laptop GPU, 81.81 minutes, 2.7135 GiB peak allocated VRAM.
+- Cavity geometry passes were soft 14/24, binary-before-crop 22/24 and binary-after-crop 21/24. The before-crop mean Dice difference was +0.110534, paired 95% CI [0.070629, 0.153319], exact paired p=0.0078125.
+- Combined passes were 14/24, 3/24 and 8/24 because binary own-input channel MAE often exceeded 0.10. Targets and support differ between arms, limiting cross-arm MAE interpretation.
+- Binary-before-crop retained 114/353 cavity voxels at T08 and zero at T12. Their identity controls preserve the frozen references exactly. All seven positive rET cases passed each arm's inherited gate. Mean rET Dice was 0.929274, 0.918962 and 0.927743 respectively.
+- Six focused pytest tests and Ruff passed. Completed-run reuse verified all 228 NIfTI hashes and the CSV and returned the identical report without inference. Exact source/config and supplemental provenance are archived privately.
+- Representation stop retained. Weak C_ref clinical completeness remains unverified. Next is target and decoded-mask review at T08/T12 before a separate representation or supervision amendment.
