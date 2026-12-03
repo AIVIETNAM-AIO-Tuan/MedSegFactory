@@ -37,6 +37,7 @@ import torch
 
 from . import scaffold_conditioning as SC
 from . import scaffold_conditioning_evaluation as EV
+from . import scaffold_conditioning_preop as PRE
 from .manifest import write_once_json
 # UnitStore, rounded, training_labels and write_session are used by the notebook through this module
 from .z_consistency import (UnitStore, array_sha256, file_sha256, jsonable, lock_gpu, redact, render_profile, rounded,
@@ -48,8 +49,10 @@ INHERITED = {"exp001": "configs/experiments/EXP-2026-001.json", "exp010": "confi
 # A generation unit depends on these files; a training run on TRAINING_CODE. A change in either needs a new RUN_TAG. The
 # readouts (scaffold_conditioning_evaluation.py) and this module's records are not part of either.
 SAMPLING_CODE = ("sampling.py", "localized_wiring.py", "scaffold_conditioning.py", "z_regularization.py",
-                 "working_grid.py", "representation.py", "codec.py", "model.py", "cavity_level.py", "scaffold.py")
-TRAINING_CODE = ("training.py", "model.py", "codec.py")
+                 "working_grid.py", "representation.py", "codec.py", "model.py", "cavity_level.py", "scaffold.py",
+                 "scaffold_conditioning_experiment.py", "scaffold_conditioning_preop.py", "scaffold_conditioning_io.py")
+TRAINING_CODE = ("training.py", "model.py", "codec.py", "scaffold_conditioning_experiment.py",
+                 "scaffold_conditioning_preop.py", "scaffold_conditioning.py")
 ARMS = {"H11": {"channels": 11, "spatial_key": None}, "H12": {"channels": 12, "spatial_key": "sdf"}}
 SPATIAL_KEY = "sdf"
 CACHE_FORMAT = "EXP-2026-014-conditioning-v1"
@@ -61,17 +64,22 @@ INVALID = "INVALID_SCENARIO"
 
 # ------------------------------------------------------------------------------------------------ config ----
 
-def load_config(repo="."):
-    cfg = json.loads((Path(repo) / CONFIG).read_text(encoding="utf-8"))
+def load_config(repo=".", config=CONFIG):
+    cfg = json.loads((Path(repo) / config).read_text(encoding="utf-8"))
     if not str(cfg.get("status", "")).startswith("frozen"):
         raise ValueError("EXP-2026-014 is not frozen: stop")
+    source = cfg["geometry"].get("training_source", "weak_cavity_v1")
+    if source not in ("weak_cavity_v1", PRE.SOURCE):
+        raise ValueError(f"Unknown training geometry source: {source}")
+    if PRE.enabled(cfg) and float(cfg["geometry"]["fixed_margin_mm"]) != 5.0:
+        raise ValueError("A1 fixes the preoperative margin at 5 mm")
     return cfg
 
 
-def load_settings(repo="."):
+def load_settings(repo=".", config=CONFIG):
     """The frozen config and the configs it inherits: ``{"cfg", "exp001", "exp010", "d2", "ab"}``; refuses a config
     whose inherited values differ from their sources."""
-    out = {"cfg": load_config(repo)}
+    out = {"cfg": load_config(repo, config)}
     for name, path in INHERITED.items():
         out[name] = json.loads((Path(repo) / path).read_text(encoding="utf-8"))
     problems = inherited_problems(out)
@@ -146,9 +154,22 @@ def code_hashes(repo, names):
     return {name: file_sha256(Path(repo) / "rhuh_synthesis" / name) for name in names}
 
 
+def lock_run_identity(store, settings, git_sha):
+    """Lock resolved Git SHA and config before D0; a changed branch tip needs a new tag."""
+    identity = {"git_sha": str(git_sha), "config_sha256": sha256_json(settings),
+                "experiment": settings["cfg"]["experiment"]}
+    path = store.local("run_identity.json")
+    if path is not None:
+        if json.loads(path.read_text(encoding="utf-8")) != identity:
+            raise ValueError("This RUN_TAG belongs to another code/config; pin its SHA or use a new tag")
+    else:
+        write_once_json(store.root / "run_identity.json", identity)
+    return identity
+
+
 def run_hashes(repo, settings, k1_weights_sha256):
     """The hashes training runs and units are keyed by."""
-    configs = {path: file_sha256(Path(repo) / path) for path in [CONFIG, *INHERITED.values()]}
+    configs = {path: file_sha256(Path(repo) / path) for path in [settings["cfg"].get("config_path", CONFIG), *INHERITED.values()]}
     return {"configs": configs, "config": sha256_json(configs), "k1_weights": str(k1_weights_sha256),
             "sampling_code": code_hashes(repo, SAMPLING_CODE), "training_code": code_hashes(repo, TRAINING_CODE),
             "sampling_settings": sha256_json(sampling_settings(settings)),
@@ -294,7 +315,7 @@ def primary_denominator(rows, cohort_of, cfg):
     return {"eligible": eligible, "n": len(eligible), "cohorts": cohorts, "ok": ok}
 
 
-def audit_conditioning_inputs(store, settings, *, train, dev, references, tokenizer, say=print):
+def audit_conditioning_inputs(store, settings, *, train, dev, references, tokenizer, say=print, timing=None):
     """D0 (card 11): the CPU audit before any model runs; writes ``reports/d0.json`` once.
 
     ``train``: ``{T: (arrays loader, export sha256)}``; ``references``: ``{T: callable(arrays) -> (p, stats)}`` (K1's
@@ -306,7 +327,11 @@ def audit_conditioning_inputs(store, settings, *, train, dev, references, tokeni
 
     cfg = settings["cfg"]
     g = cfg["geometry"]
-    record = {"experiment": "EXP-2026-014", "phase": "d0", "prompts": SC.prompt_record(tokenizer)}
+    record = {"experiment": cfg["experiment"], "phase": "d0", "prompts": SC.prompt_record(tokenizer),
+              "geometry_source": g.get("training_source", "weak_cavity_v1"),
+              "geometry_settings_sha256": sha256_json(g)}
+    if timing is not None:
+        record["timing"] = PRE.timing_summary(timing)
     stops = {}
     rows, ladder, p_sha, stats_of = {}, {}, {}, {}
     for t in sorted(train):
@@ -319,11 +344,15 @@ def audit_conditioning_inputs(store, settings, *, train, dev, references, tokeni
         ret = np.asarray(arrays["label"]) == SC.RET_ID
         ladder[t] = SC.ladder_row(c_ref, ret, SC.brain_support(arrays), spacing, g["margin_ladder_mm"],
                                   g["min_coverage"])
+        if PRE.enabled(cfg):
+            ladder[t] = PRE.audit_row(arrays, c_ref, cfg)
+            if t in ("T08", "T09", "T12", "T16"):
+                PRE.save_overlay(store.root / "d0" / f"{t}_geometry.png", arrays, p, cfg, t)
         rows[t] = {"flag": SC.train_flag(arrays["label"]),
                    "k_ml": float(SC.core_of(arrays).sum()) * float(np.prod(spacing)) / 1000.0, "export_sha256": export_sha}
         stats_of[t] = stats
         say(f"D0 {t}: C_ref {ladder[t]['c_ref_ml']:.2f} ml, rET {ladder[t]['ret_ml']:.3f} ml, flag {rows[t]['flag']}")
-    margin = SC.choose_margin(ladder, g["margin_ladder_mm"])
+    margin = PRE.calibration(ladder, cfg) if PRE.enabled(cfg) else SC.choose_margin(ladder, g["margin_ladder_mm"])
     record.update(train={t: dict(rows[t], p_sha256=p_sha[t], target_stats=stats_of[t]) for t in rows},
                   margin=margin, flags={"positive": sum(r["flag"] for r in rows.values()),
                                         "negative": sum(1 - r["flag"] for r in rows.values())})
@@ -336,7 +365,7 @@ def audit_conditioning_inputs(store, settings, *, train, dev, references, tokeni
             arrays = train[t][0]()
             spacing, support = SC.spacing_of(arrays), SC.brain_support(arrays)
             p = load_reference(store, t, p_sha[t])
-            r_train = SC.train_envelope(c_ref_of(p, cfg), support, spacing, m_r)
+            r_train = PRE.training_region(arrays, c_ref_of(p, cfg), cfg, m_r)
             r_sha[t] = array_sha256(r_train)
             r_infer, infer_record = SC.inference_envelope(arrays, 1.0, m_r, max_clip=g["max_clip_fraction"])
             audit[t] = dict(SC.train_infer_audit(r_train, r_infer, spacing), infer_valid=infer_record["valid"])
@@ -353,6 +382,10 @@ def audit_conditioning_inputs(store, settings, *, train, dev, references, tokeni
                       negative_support={t: {"pass": v["pass"], "components": v["components"]} for t, v in negative.items()})
         if failed:
             stops["representation"] = f"a component of R_train has no negative latent SDF cell in {failed}"
+        if PRE.enabled(cfg):
+            for t, missing in outside.items():
+                if missing:
+                    stops.setdefault("crop", []).append(t)
         fixtures = two_case_selection(rows)
         record["fixtures"] = fixtures
         fixture_env = {}
@@ -387,21 +420,55 @@ def audit_conditioning_inputs(store, settings, *, train, dev, references, tokeni
                                  f"{record['primary']['cohorts']} (needs {cfg['dev']['min_eligible']} and both)")
     record["status"] = status or "OK"
     write_report(store, "d0", record)
+    if PRE.enabled(cfg):
+        say(render_d0(record))
     if status is not None:
         raise SC.StopPipeline(status, json.dumps(jsonable(stops))[:400], record)
     return record
 
 
-def read_d0(store):
+def read_d0(store, settings=None):
     path = store.local(Path("reports", "d0.json"))
     if path is None:
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if settings is not None:
+        check_d0_geometry(record, settings["cfg"])
+    return record
+
+
+def check_d0_geometry(d0, cfg):
+    if PRE.enabled(cfg) and (d0.get("geometry_source") != PRE.SOURCE
+                             or d0.get("geometry_settings_sha256") != sha256_json(cfg["geometry"])):
+        raise ValueError("D0 geometry belongs to another config/version; use a new RUN_TAG")
+
+
+def render_d0(record):
+    """A readable summary before the complete, authoritative JSON."""
+    rows = record["margin"]["per_case"]
+    text = [f"D0 {record['status']} | geometry {record.get('geometry_source')}",
+            "Positive cases: T | old coverage % | pre-op coverage % | equal-volume coverage % | R mL"]
+    for t, row in rows.items():
+        if row["ret_ml"] > 0:
+            m = row["margins"][str(float(record["margin"]["margin_mm"]))]
+            text.append(f"{t} | {100 * row['old_coverage_ret']:.2f} | {100 * m['coverage_ret']:.2f}"
+                        f" | {100 * row['matched_coverage_ret']:.2f} | {m['r_ml']:.2f}")
+    positives = [r for r in rows.values() if r["ret_ml"] > 0]
+    passed = sum(r["target_compatible"] for r in positives)
+    text.append(f"Positive coverage: {passed}/{len(positives)}; training cases: {len(rows)}")
+    if "timing" in record:
+        text.append("Timing: " + json.dumps(record["timing"], sort_keys=True))
+    for t, row in rows.items():
+        if row.get("ret_outside_support_voxels"):
+            text.append(f"REVIEW {t}: {row['ret_outside_support_voxels']} rET voxels outside pre-foreground;"
+                        " full target denominator retained")
+    return "\n".join(text)
 
 
 def dev_envelopes(d0, settings, dev):
     """The dev patients' Envelopes, rebuilt from pre-op inputs and checked against D0's locked hashes."""
     cfg = settings["cfg"]
+    check_d0_geometry(d0, cfg)
     out = {}
     for v in sorted(dev):
         cohort, loader, export_sha = dev[v]
@@ -441,7 +508,7 @@ def conditioning_summary(cache):
     """The part of the cache the conditioning hash covers: format, K1's lineage, settings, prompts, flags and every
     patient's SDF hash (patients by their position in sorted order, never by name)."""
     patients = sorted(cache["patients"])
-    return {"format": CACHE_FORMAT, "k1_lineage_sha256": cache["lineage_sha256"],
+    return {"format": cache["conditioning"]["format"], "k1_lineage_sha256": cache["lineage_sha256"],
             "settings": cache["conditioning"]["settings"],
             "prompts": {str(f): list(SC.global_prompts(f)) for f in (0, 1)},
             "text_sha256": {t: array_sha256(cache["text"][t].numpy()) for t in sorted(cache["text"])},
@@ -454,7 +521,7 @@ def check_conditioning(cache, expected_lineage, conditioning_sha256=None):
     from .e_series import check_cache
 
     check_cache(cache, expected_lineage)
-    if cache.get("conditioning", {}).get("format") != CACHE_FORMAT:
+    if cache.get("conditioning", {}).get("format") not in (CACHE_FORMAT, PRE.CACHE_FORMAT):
         raise ValueError("Not an EXP-2026-014 conditioning cache")
     for record in cache["patients"].values():
         if SPATIAL_KEY not in record or "flag" not in record or any(len(v) != 1 for v in record["prompts"]):
@@ -484,7 +551,8 @@ def _dice(a, b):
 
 
 @torch.no_grad()
-def representation_patient(vae, record, grid, p_frame, arrays, crop, *, cfg, codec, gate_stats=None, batch=8):
+def representation_patient(vae, record, grid, p_frame, arrays, crop, *, cfg, codec, gate_stats=None, batch=8,
+                           diagnostic_folder=None):
     """Card 10 with Codex default 6 for one training patient, after the full VAE and codec decode of the cached
     posterior means: cavity (decoded ID 1 against C_ref) and rET (decoded ID 3 against the trusted label) volume
     retention and Dice in the 1-mm frame inside the crop coverage; the soft cavity channel's MAE on
@@ -527,6 +595,18 @@ def representation_patient(vae, record, grid, p_frame, arrays, crop, *, cfg, cod
     frame_hw = np.asarray(arrays["pre_label"]).shape[1:]
     frame = labels_back(labels, crop, frame_hw)
     coverage = np.broadcast_to(crop["covered_yx"][None], frame.shape)
+    if diagnostic_folder is not None:
+        from .scaffold_conditioning_io import write_checked_nifti
+
+        folder = Path(diagnostic_folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, volume, dtype in (("real_pre", arrays["pre_image"], np.float32),
+                                    ("real_post", arrays["post_image"], np.float32),
+                                    ("weak_cavity_soft", p_frame, np.float32),
+                                    ("decoded_mask", frame, np.uint8),
+                                    ("validity", coverage, np.uint8)):
+            write_checked_nifti(folder / f"{name}.nii.gz", volume, arrays["frame_affine"], dtype)
+        PRE.save_overlay(folder / "real_and_weak.png", arrays, p_frame, cfg, "Train target diagnostic")
     spacing = SC.spacing_of(arrays)
     voxel_ml = float(np.prod(spacing)) / 1000.0
     c_ref = c_ref_of(p_frame, cfg) & coverage
@@ -578,6 +658,7 @@ def prepare_conditioning_cache(store, settings, *, d0, train, vae, encode_text, 
     from .working_grid import to_working_grid
 
     cfg, e1, e10 = settings["cfg"], settings["exp001"], settings["exp010"]
+    check_d0_geometry(d0, cfg)
     codec = cfg["representation"]["mask_codec"]
     m_r = d0["margin_mm"]
     gate_stats, per_patient, records, crops = GateStats(), {}, {}, {}
@@ -593,9 +674,11 @@ def prepare_conditioning_cache(store, settings, *, d0, train, vae, encode_text, 
                                   device=next(vae.parameters()).device, mask_codec=codec)
         record = one["patients"][patient]
         per_patient[t] = representation_patient(vae, record, grid, p, arrays, crop, cfg=cfg, codec=codec,
-                                                gate_stats=gate_stats)
+                                                gate_stats=gate_stats,
+                                                diagnostic_folder=(store.root / "d2" / "targets" / t)
+                                                if PRE.enabled(cfg) and t in d0["fixtures"].values() else None)
         spacing, support = SC.spacing_of(arrays), SC.brain_support(arrays)
-        r_train = SC.train_envelope(c_ref_of(p, cfg), support, spacing, m_r)
+        r_train = PRE.training_region(arrays, c_ref_of(p, cfg), cfg, m_r)
         if array_sha256(r_train) != d0["r_train_sha256"][t]:
             raise ValueError(f"{t}: R_train differs from D0's")
         latent = SC.latent_sdf(SC.signed_distance(r_train, spacing, cfg["geometry"]["sdf_clip_mm"]), crop,
@@ -623,7 +706,7 @@ def prepare_conditioning_cache(store, settings, *, d0, train, vae, encode_text, 
     attach_lineage(cache, lineage)
     if cache["lineage_sha256"] != k1_lineage_sha256:
         raise ValueError("The rebuilt training cache's lineage is not K1's: stop")
-    cache["conditioning"] = {"format": CACHE_FORMAT, "settings": {"margin_mm": m_r, "geometry": cfg["geometry"],
+    cache["conditioning"] = {"format": PRE.CACHE_FORMAT if PRE.enabled(cfg) else CACHE_FORMAT, "settings": {"margin_mm": m_r, "geometry": cfg["geometry"],
                                                                   "representation": cfg["representation"]}}
     cache["conditioning_sha256"] = sha256_json(conditioning_summary(cache))
     record = {"members": members, "lineage_sha256": cache["lineage_sha256"],
@@ -639,7 +722,7 @@ def prepare_conditioning_cache(store, settings, *, d0, train, vae, encode_text, 
     return cache, record
 
 
-def load_conditioning_cache(store, d2, lineage):
+def load_conditioning_cache(store, d2, lineage, settings=None):
     """D3/D5: the saved conditioning cache, its file hash, K1's lineage and the conditioning hash checked."""
     from .e_series import load_cache
 
@@ -648,6 +731,10 @@ def load_conditioning_cache(store, d2, lineage):
         raise ValueError("The conditioning cache is missing or differs from D2's")
     cache = load_cache(path, lineage)
     check_conditioning(cache, lineage, d2["cache"]["conditioning_sha256"])
+    if settings is not None:
+        expected = PRE.CACHE_FORMAT if PRE.enabled(settings["cfg"]) else CACHE_FORMAT
+        if cache["conditioning"]["format"] != expected:
+            raise ValueError("The cache uses another geometry version")
     return cache
 
 
@@ -801,7 +888,7 @@ def overfit_diagnostic(make_h12, cache, fixtures, noise_scheduler, *, cfg, recip
                 np.random.default_rng(seed), torch.Generator().manual_seed(seed))
 
     common = dict(accumulation=recipe["accumulation"], microbatch=recipe["microbatch_pairs"],
-                  precision=recipe["precision"], config_sha256="EXP-2026-014-overfit", spatial_key=SPATIAL_KEY)
+                  precision=recipe["precision"], config_sha256=sha256_json(cfg), spatial_key=SPATIAL_KEY)
     unet, optimizer, sampler, rng, generator = fresh()
     began = time.perf_counter()
     half, total = int(o["checkpoint_step"]), int(o["updates"])
@@ -815,7 +902,7 @@ def overfit_diagnostic(make_h12, cache, fixtures, noise_scheduler, *, cfg, recip
     unet_b, optimizer_b, sampler_b, rng_b, generator_b = fresh()
     checkpoint = folder / f"checkpoint-{half:06d}.pt"
     resumed = load_checkpoint(checkpoint, unet=unet_b, optimizer=optimizer_b, sampler=sampler_b, rng=rng_b,
-                              generator=generator_b, expected_config_sha256="EXP-2026-014-overfit")
+                              generator=generator_b, expected_config_sha256=sha256_json(cfg))
     train(unet_b, sub, sampler_b, noise_scheduler, optimizer_b, steps=total - half, start_step=resumed, rng=rng_b,
           generator=generator_b, log_path=folder / "log_b.jsonl", **common)
     hash_b = state_dict_sha256(unet_b)
@@ -912,16 +999,46 @@ def ar0_parity(sampler, k1, models, cfg, *, seed, batch):
     return dict(_replay(a[0], b[0], cfg), timing={"sequence": a[2], "chunked": b[2]})
 
 
-def save_plain_unit(folder, env, out, sampler):
+def save_plain_unit(folder, env, out, sampler, *, portable=False):
     """Compose and save one output in ``folder`` (no unit store): raw, composed and soft files, and a meta dict."""
     raw_images, raw_labels = out["images"], out["labels"]
     image, labels, validity, soft = SC.compose_unit(env, raw_images, raw_labels, out["soft"])
     if not np.isfinite(image).all():
         raise FloatingPointError("Non-finite composed voxels")
     SC.save_unit_files(folder, raw_images, raw_labels, image, labels, validity, soft)
+    if portable:
+        from .scaffold_conditioning_io import save_geometry
+
+        save_geometry(folder, env)
     return {"soft_overlap": EV.soft_overlap(out["soft"], raw_labels, sampler.valid_grid),
             "label_ids": sorted(int(v) for v in np.unique(labels)), "frame_shape": list(image.shape),
             "grid_shape": list(np.asarray(raw_images).shape)}
+
+
+def export_saved_units(store):
+    """Export all completed A1 predictions without a model; failures are retryable export statuses."""
+    from .scaffold_conditioning_io import export_unit
+
+    results = {}
+    for pointer in sorted((store.root / "units").rglob("COMPLETE.json")):
+        info = json.loads(pointer.read_text(encoding="utf-8"))
+        relative = pointer.parent.relative_to(store.root / "units")
+        key = relative.as_posix()
+        manifest_path = store.local(pointer.parent.relative_to(store.root) / info["attempt"] / "manifest.json")
+        if manifest_path is None:
+            results[key] = {"status": "FAILED", "error": "Missing unit manifest"}
+            continue
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        try:
+            folder, checked = store.completed(key, manifest["inputs"])
+            if checked["meta"].get("alias_of"):
+                results[key] = {"status": "ALIAS", "alias_of": checked["meta"]["alias_of"]}
+            else:
+                results[key] = export_unit(folder)
+        except (OSError, ValueError, KeyError) as error:
+            results[key] = {"status": "FAILED", "error": f"{type(error).__name__}: {error}"}
+    return {"complete": sum(r["status"] == "COMPLETE" for r in results.values()),
+            "failed": sum(r["status"] == "FAILED" for r in results.values()), "units": results}
 
 
 def profile_and_forecast(rates, overfit, unit_bytes_per_slice, d0, cfg):
@@ -999,7 +1116,7 @@ def run_d2(store, settings, hashes, *, d0, train, models, make_unet4, k1, text_c
     if read_report(store, "d2") is not None:
         raise FileExistsError("reports/d2.json exists: D2 ran in this run folder; read it or start a new RUN_TAG")
     began = time.perf_counter()
-    record = {"experiment": "EXP-2026-014", "phase": "d2", "gpu": gpu, "hashes": hashes, "fixtures": d0["fixtures"]}
+    record = {"experiment": cfg["experiment"], "phase": "d2", "gpu": gpu, "hashes": hashes, "fixtures": d0["fixtures"]}
     cache, cache_record = prepare_conditioning_cache(
         store, settings, d0=d0, train=train, vae=models["vae"], encode_text=models["encode_text"],
         text_config=text_config, k1_lineage_sha256=k1["lineage_sha256"], lineage_inputs=lineage_inputs, say=say)
@@ -1069,14 +1186,31 @@ def run_d2(store, settings, hashes, *, d0, train, models, make_unet4, k1, text_c
                                                batch=batch)
     folder = store.root / "d2" / "overfit_unit"
     folder.mkdir(parents=True, exist_ok=False)
-    meta = save_plain_unit(folder, env, out, sampler)
+    meta = save_plain_unit(folder, env, out, sampler, portable=PRE.enabled(cfg))
     meta.update(seconds=seconds, batch=used, peak_gib=peak, slices=env.slices)
     readout = EV.unit_readout(env, arrays, folder, "S1", cfg=cfg, meta=meta)
     record["overfit_unit"] = {"note": "two-case overfit diagnostic on a training fixture; never a result or a "
                                       "selection rule (card 11)", "readout": readout}
     if not readout["technical_ok"]:
         problems.append("overfit free-mask unit export")
-    unit_bytes = sum(f.stat().st_size for f in folder.iterdir() if f.is_file())
+    if PRE.enabled(cfg):
+        from .scaffold_conditioning_io import export_unit
+
+        export_unit(folder)
+        neg_env, neg_arrays = fixtures[negative]
+        neg_sampler = scenario_sampler(neg_env, neg_arrays, models, batch=batch)
+        neg_out, _, _, _ = sample_scenario(neg_sampler, model_a, models, cfg, arm="H12", scenario="S0",
+                                          seed=seed, batch=batch)
+        neg_folder = store.root / "d2" / "overfit_negative_unit"
+        neg_folder.mkdir(parents=True, exist_ok=False)
+        neg_meta = save_plain_unit(neg_folder, neg_env, neg_out, neg_sampler, portable=True)
+        neg_readout = EV.unit_readout(neg_env, neg_arrays, neg_folder, "S0", cfg=cfg, meta=neg_meta)
+        export_unit(neg_folder)
+        record["overfit_negative_unit"] = {"note": "training diagnostic only", "readout": neg_readout}
+        if not neg_readout["technical_ok"]:
+            problems.append("negative overfit free-mask unit export")
+        del neg_out, neg_sampler
+    unit_bytes = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
     del model_a, out
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -1303,6 +1437,8 @@ def train_conditioning_pair(store, drive, settings, hashes, *, repo, seed, d2, c
 
     cfg = settings["cfg"]
     t = cfg["training"]
+    if PRE.enabled(cfg) and cache.get("conditioning", {}).get("format") != PRE.CACHE_FORMAT:
+        raise ValueError("A1 training requires its preoperative geometry cache")
     if d2.get("status") != "OK":
         raise SC.StopPipeline("D2_FAILED", "D3 needs a passed D2")
     if int(seed) == int(t["replication_seed"]):
@@ -1330,7 +1466,7 @@ def train_conditioning_pair(store, drive, settings, hashes, *, repo, seed, d2, c
         raise ValueError("H11 and H12 saw different training exposure: the matched comparison is broken")
     fields = ("identity", "step", "exposure_tally", "state_sha256", "loss", "sdf_column_abs_sum", "seconds",
               "peak_gib", "resumed_from_full250")
-    record = {"experiment": "EXP-2026-014", "phase": "d3" if int(seed) == int(t["train_seed"]) else "d5",
+    record = {"experiment": cfg["experiment"], "phase": "d3" if int(seed) == int(t["train_seed"]) else "d5",
               "seed": int(seed), "recipe": d2["recipe"], "same_exposure": same,
               "arms": {arm: dict({k: r[k] for k in fields}, weights=r["files"]["weights"]) for arm, r in records.items()}}
     return existing_or_write(store, f"train_t{seed}", record, ("arms",))
@@ -1372,6 +1508,7 @@ def sdf_diagnostic(store, settings, *, seed, d0, cache, train, make_unet4, noise
     from .stage3 import tf32_disabled
 
     cfg = settings["cfg"]
+    check_d0_geometry(d0, cfg)
     s, g, rep = cfg["sdf_diagnostic"], cfg["geometry"], cfg["representation"]
     weights = trained_weights(store, seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -1384,7 +1521,7 @@ def sdf_diagnostic(store, settings, *, seed, d0, cache, train, make_unet4, noise
         arrays = loader()
         spacing, support = SC.spacing_of(arrays), SC.brain_support(arrays)
         p = load_reference(store, label, d0["train"][label]["p_sha256"])
-        r_train = SC.train_envelope(c_ref_of(p, cfg), support, spacing, d0["margin_mm"])
+        r_train = PRE.training_region(arrays, c_ref_of(p, cfg), cfg, d0["margin_mm"])
         if array_sha256(r_train) != d0["r_train_sha256"][label]:
             raise ValueError(f"{label}: R_train differs from D0's")
         crop = make_crop_map(support, crop_mm=rep["crop_mm"], out_px=rep["out_px"])
@@ -1439,10 +1576,10 @@ def sdf_diagnostic(store, settings, *, seed, d0, cache, train, make_unet4, noise
         cases[name] = case
         say(f"SDF diagnostic {name}: " + ", ".join(
             f"t{tt} {st} {'response' if v[st]['response'] else 'none'}" for tt, v in case["per_t"].items() for st in v))
-    del h12
+    h12 = None
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    record = {"experiment": "EXP-2026-014", "phase": f"sdf_t{seed}", "weights_sha256": weights["H12"][1],
+    record = {"experiment": cfg["experiment"], "phase": f"sdf_t{seed}", "weights_sha256": weights["H12"][1],
               "cases": cases, "response_any": response_any, "wrong_better": wrong_better,
               "note": "engineering sensitivity check on training fixtures, not evidence of image-level correctness; a "
                       "wrong SDF scoring better asks for a shortcut / domain-gap investigation (card 9.4)"}
@@ -1494,6 +1631,7 @@ class Units:
 
     def __init__(self, store, settings, hashes, *, d0, train_seed, weights_sha256):
         self.store, self.settings, self.cfg, self.hashes = store, settings, settings["cfg"], hashes
+        check_d0_geometry(d0, self.cfg)
         self.d0, self.train_seed, self.weights = d0, int(train_seed), dict(weights_sha256)
 
     @classmethod
@@ -1514,7 +1652,7 @@ class Units:
     def inputs(self, env, label, arm, scenario, seed):
         q, flag = SCENARIOS[scenario]
         m = self.cfg["model"]
-        out = {"experiment": "EXP-2026-014", "arm": arm, "channels": ARMS[arm]["channels"], "train_seed": self.train_seed,
+        out = {"experiment": self.cfg["experiment"], "arm": arm, "channels": ARMS[arm]["channels"], "train_seed": self.train_seed,
                "weights_sha256": self.weights[arm], "sampling_settings": self.hashes["sampling_settings"],
                "sampling_code": self.hashes["sampling_code"], "envelope_sha256": env.sha256(),
                "export_sha256": self.d0["dev_envelopes"][label]["export_sha256"], "scenario": scenario, "q": q,
@@ -1585,7 +1723,7 @@ class Generator(Units):
                                                            scenario=scenario, seed=seed, batch=self.batch)
                 self.batch = used
                 sdf = None if ARMS[arm]["spatial_key"] is None else sampler.sdf[q]
-                meta = save_plain_unit(attempt, env, out, sampler)
+                meta = save_plain_unit(attempt, env, out, sampler, portable=PRE.enabled(self.cfg))
                 meta.update(phase=phase, seconds=seconds, batch=used, peak_gib=peak, path="sequence",
                             slices=env.slices, k_steps=self.cfg["model"]["expected_timesteps"], gpu=self.gpu,
                             dtype=str(next(self.unets[arm].parameters()).dtype),
@@ -1738,7 +1876,7 @@ def evaluate_conditioning(units, envs, arrays_of, d0, *, phase, say=print):
         for arm in ARMS:
             auto[arm] = sum(all((rows.get((arm, label, s, primary_seed)) or {}).get("checks", {}).get("pass", False)
                                 for s in ("S0", "S1")) for label in eligible)
-    record = {"experiment": "EXP-2026-014", "phase": phase, "scope": scope, "eligible": eligible,
+    record = {"experiment": cfg["experiment"], "phase": phase, "scope": scope, "eligible": eligible,
               "cohort_of": cohort_of, "counts": counts(status), "status": status,
               "units": {row_key(*k): r for k, r in sorted(rows.items())}, "pairs": pairs, "references": references,
               "diversity": diversity, "guards": guards, "guards_reported_only": reported, "hard_fail": hard,
@@ -1953,7 +2091,7 @@ def import_reviews(units, d0, *, evaluation):
     primary_ok = len(reviewed) >= cfg["dev"]["min_eligible"] and (not cfg["dev"]["both_cohorts"] or len(cohorts) == 2)
     vetoes = [{"code": c, "record": list(codes[c]), "reader": r, "reasons": row["veto_reasons"]}
               for r, rows in sorted(forms.items()) for c, row in sorted(rows.items()) if row["veto"]]
-    record = {"experiment": "EXP-2026-014", "phase": f"review_t{units.train_seed}", "files": files,
+    record = {"experiment": cfg["experiment"], "phase": f"review_t{units.train_seed}", "files": files,
               "readers": sorted(forms), "status": status, "reviewed": reviewed,
               "not_reviewed": sorted(set(eligible) - set(reviewed)), "table": table, "per_reader": per_reader,
               "agreement": EV.agreement(per_reader), "stats_reviewed": stats,
@@ -2161,7 +2299,7 @@ def finalize_conditioning_report(store, *, d0, d2=None, evaluations=None, sdf=No
         proposal = EV.propose_decision(c)
     ran = {"d4a": "d4a" in evaluations, "d4b": "d4b" in evaluations, "d4c": "d4c" in evaluations,
            "d5": "d5_gen" in evaluations}
-    record = {"experiment": "EXP-2026-014", "phase": "report", "proposal": proposal,
+    record = {"experiment": (d0 or {}).get("experiment", "EXP-2026-014"), "phase": "report", "proposal": proposal,
               "phases": {k: "RUN" if v else NOT_RUN for k, v in ran.items()},
               "denominators": {"dev": len((d0 or {}).get("eligibility", {})),
                                "primary_eligible": (d0 or {}).get("primary"),

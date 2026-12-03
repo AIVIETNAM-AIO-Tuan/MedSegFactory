@@ -1136,3 +1136,13 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - `shifted_envelope` failed when the shift left the frame.
 - Not run: GPU, real data, K1's real weights. No H11 or H12 result exists.
 - Next: `RUN_PHASE = "d0"` on Colab (a CPU runtime is enough); D2 only after D0 reports OK.
+
+## 2026-12-03 ? EXP-014-A1 implemented by Codex
+
+- Implemented the approved preoperative scaffold amendment in the isolated branch codex/scaffold-preop-a1, based on 110d632. The main working tree and lumiere-onboarding worktree retain their ongoing work.
+- A1 selects preoperative q=1 geometry consistently in D0, cache construction and the SDF diagnostic. Legacy settings retain their historical path. Cavity p and the joint diffusion targets/loss are inherited.
+- Added full-denominator coverage, volume-matched and signed-distance audits, timing summaries, per-unit geometry/source context, retryable whole-frame NIfTI export and the new scaffold_preop Colab notebook/config. D2 exports target and overfit diagnostics for both selected training cases.
+- Tests actually run on CPU: 178 relevant tests passed. Eleven focused tests passed again after final identity/crop changes. Small models verify forward/backward, overfit, resume, cache isolation, physical geometry and export. Ruff passed for the new modules, and undefined-name/syntax checks passed for modified legacy modules. Notebook cells parse and contain no saved outputs.
+- Local real training audit confirms 7/7 rET-positive cases meet the 95% envelope rule across 24 accepted RHUH training patients. The final crop/latent-SDF audit is recorded separately after completion.
+- Full Colab D0, real VAE gate, H11/H12 training, development generation and clinician review have not run for A1. LUMIERE dev exports are not local. Weak cavity targets and unknown verified postoperative hours remain limitations.
+- Final real-data CPU audit cpu_preflight_20261203_r2 completed on 24 train cases: 7/7 positive coverage PASS, 24/24 latent negative-support PASS, zero R_train voxels outside the crop. Median new/old envelope volumes 75.3435/38.6135 mL. T16 keeps its 7 outside-foreground target voxels in the denominator. All 24 hour strata remain unknown. Report status TRAIN_ONLY, with complete development D0 still pending private LUMIERE data on Colab. Geometry source hashes matched before and after validation.

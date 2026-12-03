@@ -1,0 +1,241 @@
+{
+  "experiment": "EXP-2026-014-A1",
+  "version": "preop-v1",
+  "card": "experiments/registry/EXP-2026-014-A1.md",
+  "card_section": "16. Duy\u00e1\u00bb\u2021t v\u00c3\u00a0 hi\u00e1\u00bb\u2021n th\u00e1\u00bb\u00b1c, 2026-12-03",
+  "status": "frozen 2026-12-03: researcher approved A1 and the Codex review decisions for implementation",
+  "inherits": {
+    "exp001": "configs/experiments/EXP-2026-001.json (representation, training recipe, sampling steps and guidance, zero-column tolerance)",
+    "exp010": "configs/experiments/EXP-2026-010.json (K1 run and seed, cavity target and its prompt threshold, the soft-cavity MAE gate)",
+    "d2": "configs/experiments/EXP-2026-008_d2.json (start t = 501)",
+    "ab": "configs/experiments/EXP-2026-013_ab.json (K1 tag and step, eta, AR(1) rho of A09, metric floors, dev roster and seeds, batch, replay tolerances)"
+  },
+  "decisions": {
+    "mask_region": "U = the crop coverage of the generated slices",
+    "clip_rule": "the 5% clip rule applies to scale(K, q) before dilation; the loss from dilation is reported only",
+    "spillover": "fixed from pre-op: inside F, outside R_union, at least 5 mm from R_union, weight > 0; one ROI for both flags and both arms; raw S1/S0 MAE with p95 and voxel count, composed reported apart; generated cavity/rET not excluded; NA below 500 voxels; warning when the raw MAE exceeds 0.05 f",
+    "reference_set": "minimal: MAE/SSIM of S0 and S1 against the real post-op image on EXP-2026-013's common core at q = 1 with the 5% rule; rET Dice only for RHUH dev visits with real rET; no cavity Dice",
+    "review_deliverable": "NIfTI + CSV + viewer; include_rhuh false by default",
+    "guards": "S0 and S1 are the guards; S2/S3 report their ratios only",
+    "test_to_dev": "no overlay code; D0 reports N; below 6 the run is INCONCLUSIVE",
+    "checkpoints": "full-resume at step 250 and weights-only at step 500 per arm, each checksum-verified (local SHA-256, readability, server MD5) before its completion manifest"
+  },
+  "geometry": {
+    "c_ref_threshold": 0.5,
+    "margin_ladder_mm": [
+      5,
+      8,
+      12
+    ],
+    "min_coverage": 0.95,
+    "max_clip_fraction": 0.05,
+    "ramp_mm": 10,
+    "halo_slices": 2,
+    "sdf_clip_mm": 10,
+    "training_source": "preoperative_core_v1",
+    "fixed_margin_mm": 5.0,
+    "outside_support_policy": "full_denominator_and_report"
+  },
+  "scenarios": {
+    "q_set": [
+      0.65,
+      1.0,
+      1.32
+    ],
+    "named": {
+      "S0": {
+        "q": 1.0,
+        "flag": 0
+      },
+      "S1": {
+        "q": 1.0,
+        "flag": 1
+      },
+      "S2": {
+        "q": 0.65,
+        "flag": 0
+      },
+      "S3": {
+        "q": 1.32,
+        "flag": 0
+      }
+    }
+  },
+  "representation": {
+    "crop_mm": 192,
+    "out_px": 512,
+    "mask_codec": "class_separated_rgb"
+  },
+  "source": {
+    "level_f": 0.5
+  },
+  "prompts": {
+    "image_template": "Postoperative contrast-enhanced T1-weighted brain MRI. Resection cavity. Residual enhancing tumor in this volume: {status}.",
+    "mask_template": "Segmentation task: cavity, peritumoral abnormality, residual enhancing tumor. Residual enhancing tumor in this volume: {status}.",
+    "status": {
+      "0": "absent",
+      "1": "present"
+    }
+  },
+  "model": {
+    "k1_tag": "K1_r1",
+    "k1_step": 1000,
+    "num_inference_steps": 50,
+    "guidance_scale": 7.5,
+    "eta": 0.0,
+    "t_start": "main",
+    "t_start_value": 501,
+    "expected_timesteps": 26,
+    "noise_rho": 0.9
+  },
+  "arms": {
+    "H11": {
+      "channels": 11,
+      "spatial_key": null
+    },
+    "H12": {
+      "channels": 12,
+      "spatial_key": "sdf"
+    }
+  },
+  "training": {
+    "learning_rate": 1e-05,
+    "weight_decay": 0.01,
+    "positive_pool_probability": 0.5,
+    "microbatch_pairs": 4,
+    "accumulation": 5,
+    "precision": "bf16",
+    "updates": 500,
+    "checkpoint_step": 250,
+    "train_seed": 2026,
+    "replication_seed": 2027,
+    "fallback": {
+      "microbatch_pairs": 2,
+      "accumulation": 10
+    }
+  },
+  "metrics": {
+    "ret_floor_ml": 0.01,
+    "preserve_tolerance": 1e-06,
+    "min_voxels": 500,
+    "yx_floor": 0.001,
+    "max_missing_coverage": 0.05,
+    "containment": 0.95,
+    "ring_mm": 3,
+    "ring_min_voxels": 50,
+    "pixel_change": 0.1,
+    "spillover": {
+      "min_distance_mm": 5,
+      "min_voxels": 500,
+      "warning": 0.05
+    }
+  },
+  "guards": {
+    "z_ratio_upper": 1.1,
+    "yx_ratio_lower": 0.9,
+    "diversity_ratio_warning": 0.5
+  },
+  "primary": {
+    "delta_p_min": 0.2,
+    "p_h12_min": 0.8,
+    "alpha": 0.05,
+    "seed": 11
+  },
+  "bootstrap": {
+    "resamples": 10000,
+    "seed": 20261203,
+    "stratified_by": "cohort"
+  },
+  "dev": {
+    "expected_heldout": {
+      "RHUH": 3,
+      "LUMIERE": 4
+    },
+    "seeds": [
+      11,
+      22,
+      33
+    ],
+    "primary_seed": 11,
+    "min_eligible": 6,
+    "both_cohorts": true
+  },
+  "batch": {
+    "pairs": 6,
+    "fallback": [
+      3,
+      1
+    ]
+  },
+  "parity": {
+    "raw_image": 0.0001,
+    "label_voxels": 10,
+    "relative_zero_column": 1e-05
+  },
+  "d2": {
+    "overfit": {
+      "updates": 100,
+      "checkpoint_step": 50
+    },
+    "gate": {
+      "cavity": {
+        "ratio": [
+          0.75,
+          1.33
+        ],
+        "dice_min": 0.7
+      },
+      "ret": {
+        "floor_ml": 0.01,
+        "ratio": [
+          0.5,
+          2.0
+        ],
+        "dice_min": 0.5
+      },
+      "union_mae_max": 0.1
+    },
+    "q_parity_case": "positive",
+    "parity_seed": 11
+  },
+  "sdf_diagnostic": {
+    "timesteps": [
+      101,
+      301,
+      501
+    ],
+    "shift_mm": 10,
+    "noise_seed": 20261203,
+    "repeats": 3,
+    "abs_floor": 1e-06,
+    "repeat_factor": 10,
+    "relative_min": 0.001
+  },
+  "futility": {
+    "max_failed_share": 0.5
+  },
+  "review": {
+    "seed": 20261203,
+    "rubric_version": "EXP-2026-014-rubric-v1",
+    "include_rhuh": false,
+    "without_reader": "NOT_REVIEWED"
+  },
+  "storage": {
+    "drive_base": [
+      "RHUH-GBM",
+      "synthesis"
+    ],
+    "drive_run": [
+      "EXP-2026-014",
+      "sdf_preop"
+    ],
+    "local": "data/RHUH-GBM/synthesis/EXP-2026-014/sdf_preop/<RUN_TAG>",
+    "run_tag_example": "sdf014_preop_r1",
+    "d3_free_gib": 30
+  },
+  "config_path": "configs/experiments/EXP-2026-014-A1.json",
+  "timing": {
+    "cohort": "calendar_designated_postoperative",
+    "unverified_hours": "report_unknown"
+  }
+}

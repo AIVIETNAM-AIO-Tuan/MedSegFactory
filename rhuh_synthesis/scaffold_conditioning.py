@@ -460,7 +460,8 @@ class Envelopes:
     def sha256(self):
         """Hash of every locked input a generation unit depends on: q set, margin, envelopes, F, weight, slices."""
         digest = hashlib.sha256()
-        for array in [self.field, self.weight, self.union, self.source] + [self.envelopes[q] for q in self.q_set]:
+        for array in [self.frame_affine, self.field, self.weight, self.union, self.source] + [
+                self.envelopes[q] for q in self.q_set]:
             a = np.ascontiguousarray(np.asarray(array))
             digest.update(str((a.dtype.str, a.shape)).encode())
             digest.update(a.tobytes())

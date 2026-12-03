@@ -1738,3 +1738,9 @@ after run r1.
   - an SDF response means at least one case, stream and t responds;
   - only the seed-2026 models get a reader review.
 - Nothing measured yet.
+
+## 2026-12-03 ? Researcher approved A1 coding
+
+- The researcher requested implementation by Codex after reviewing the six decisions. The executable A1 keeps the 5 mm preoperative envelope, full target denominators and explicit outside-support warnings. This records the protocol amendment separately from r1.
+- Code is on a dedicated branch/worktree. The Colab entry point is notebooks/RHUH_GBM_Colab_scaffold_preop.ipynb with a fresh run namespace and resolved Git/config lock. Model sampling and NIfTI export have separate completion records, enabling export retries without sampling again.
+- Clinical-review rights and the original held-out patient roles are retained. The implementation does not establish image quality or independent early-postoperative clinical validity.
