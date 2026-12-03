@@ -1752,3 +1752,4 @@ after run r1.
 - Added binary-after-crop and identity controls. Batch-one T16 calibration is archived as r1. The full r2 uses batch two, exact-input caching, float32 posterior means, TF32 disabled and VAE tiling disabled.
 - Hardening before crop improves cavity geometry fidelity while retaining T08/T12 failures and frequent own-input channel MAE failures. All readouts remain reported. Their differing targets/support constrain MAE interpretation.
 - Agreement with rule-derived C_ref is measured. Its anatomical completeness remains unverified. The existing representation stop and patient roles remain in force. A follow-up change needs its own specified experiment.
+- Published the diagnostic code as 50f322b on codex/scaffold-preop-a1. The committed module/config blobs match the exact executed hashes. Independent final verification passed 24 patients and 228 NIfTI. The detailed report and patient assets remain in ignored local run storage.
