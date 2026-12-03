@@ -86,6 +86,58 @@ class SliceSampler:
         self.counts = {patient: dict(counts) for patient, counts in state["counts"].items()}
 
 
+EXPOSURE_KEYS = ("ret", "cavity_ref")
+
+
+class ExposureSampler(SliceSampler):
+    """EXP-2026-014 (card 7.3): ``SliceSampler``'s draws, unchanged for the same seed, with exposure tallies.
+
+    ``exposure``: ``{patient: {"flag": 0 or 1, "ret": [ID-3 grid pixels per slice], "cavity_ref": [grid pixels with
+    p >= 0.5 per slice]}}``. The tally counts draws by volume-level flag and by pool, and per key the pixels drawn
+    and the drawn slices holding any. It is part of the state, so a resumed run continues it. Names no patient.
+    """
+
+    def __init__(self, pools, *, seed, positive_pool_probability=0.5, exposure):
+        super().__init__(pools, seed=seed, positive_pool_probability=positive_pool_probability)
+        if sorted(exposure) != self.patients:
+            raise ValueError("The exposure table and the pools name different patients")
+        self.exposure = {}
+        for patient in self.patients:
+            entry = exposure[patient]
+            slices = len(self.pools[patient]["positive"]) + len(self.pools[patient]["negative"])
+            values = {key: [int(v) for v in entry[key]] for key in EXPOSURE_KEYS}
+            if any(len(v) != slices for v in values.values()):
+                raise ValueError("An exposure row does not have one value per slice")
+            self.exposure[patient] = dict(values, flag=int(entry["flag"]))
+        self.tally = self._fresh()
+
+    @staticmethod
+    def _fresh():
+        return {"draws": 0, "by_flag": {"0": 0, "1": 0}, "by_pool": {"positive": 0, "negative": 0},
+                "pixels": {key: 0 for key in EXPOSURE_KEYS}, "slices_with": {key: 0 for key in EXPOSURE_KEYS}}
+
+    def draw(self):
+        patient, index, name = super().draw()
+        entry, tally = self.exposure[patient], self.tally
+        tally["draws"] += 1
+        tally["by_flag"][str(entry["flag"])] += 1
+        tally["by_pool"][name] += 1
+        for key in EXPOSURE_KEYS:
+            value = entry[key][index]
+            tally["pixels"][key] += value
+            tally["slices_with"][key] += int(value > 0)
+        return patient, index, name
+
+    def state_dict(self):
+        state = super().state_dict()
+        state["exposure_tally"] = json.loads(json.dumps(self.tally))
+        return state
+
+    def load_state_dict(self, state):
+        super().load_state_dict(state)
+        self.tally = json.loads(json.dumps(state["exposure_tally"]))
+
+
 # Reference text dropout, dataset/dataset.py lines 234-242: one uniform draw r;
 # r < i_drop_rate empties the image prompt, elif r < i + t_drop_rate empties the
 # mask prompt, elif r < i + t + ti_drop_rate empties both (all rates 0.05).
@@ -307,7 +359,7 @@ def merge_caches(labelled, image_only, *, cohort):
                 text=dict(labelled["text"]), empty_prompt_max_difference=float((empty_a - empty_b).abs().max()))
 
 
-def train_step(unet, cache, items, noise_scheduler, *, rng, generator, stats=None):
+def train_step(unet, cache, items, noise_scheduler, *, rng, generator, stats=None, spatial_key=None):
     """Reference loss for one microbatch of sampler draws; no optimizer step.
 
     ``items`` are ``SliceSampler`` draws ``(patient, z, pool)`` (``pool`` is
@@ -331,6 +383,10 @@ def train_step(unet, cache, items, noise_scheduler, *, rng, generator, stats=Non
     mask latents are zeros, never read, because ``training_loss`` replaces that row by a pure-noise partner with
     weight 0. The torch draws keep their shapes. A microbatch of labelled items only runs the reference path. With
     ``stats`` (a dict), per-cohort counts and the detached row losses are added to it (``add_cohort_stats``).
+
+    ``spatial_key`` (EXP-2026-014): the name of a per-slice clean spatial condition ``[Z, C_s, h, w]`` in every record
+    (the SDF of the intervention envelope). Its slice is appended to ``m_pre`` after the pre-op mask fractions, the
+    same in both streams; it is never noised and makes no random draw. None (the default) is the earlier path.
     """
     _check_generator(generator)
     items = list(items)
@@ -363,6 +419,8 @@ def train_step(unet, cache, items, noise_scheduler, *, rng, generator, stats=Non
                 picked[name].append(record[name][z])
             else:
                 picked[name].append(torch.zeros_like(record["image_mean"][z]))
+        if spatial_key is not None:
+            picked.setdefault("spatial", []).append(record[spatial_key][z])
 
     reference = next(unet.parameters())
     device, dtype = reference.device, reference.dtype
@@ -372,6 +430,9 @@ def train_step(unet, cache, items, noise_scheduler, *, rng, generator, stats=Non
     eps = randn_tensor(mean.shape, generator=generator, device=device, dtype=mean.dtype)
     latents = ((mean + torch.exp(0.5 * logvar) * eps) * cache["scaling_factor"]).to(dtype)
     count = len(items)
+    m_pre = stacked["m_pre"]
+    if spatial_key is not None:
+        m_pre = torch.cat([m_pre, stacked["spatial"].to(m_pre.dtype)], dim=1)
     extra = {}
     if not all(available):
         extra["mask_available"] = torch.tensor(available, dtype=torch.bool)
@@ -383,7 +444,7 @@ def train_step(unet, cache, items, noise_scheduler, *, rng, generator, stats=Non
         latents[:count],
         latents[count:],
         stacked["z_pre"].to(dtype),
-        stacked["m_pre"].to(dtype),
+        m_pre.to(dtype),
         torch.stack(image_embeddings).to(device=device, dtype=dtype),
         torch.stack(mask_embeddings).to(device=device, dtype=dtype),
         noise_scheduler,
@@ -514,6 +575,7 @@ def train(
     start_step=0,
     precision="fp32",
     cohort_stats=False,
+    spatial_key=None,
 ):
     """Run ``steps`` optimizer steps after ``start_step``; return the final global step.
 
@@ -534,7 +596,7 @@ def train(
     With ``checkpoint_every``, ``checkpoint-<step>.pt`` is saved in
     ``checkpoint_dir`` whenever the global step is a multiple of it. Resume with
     ``start_step=load_checkpoint(...)`` and the same ``log_path``. The UNet is
-    set to train mode; no gradient scaler is applied.
+    set to train mode; no gradient scaler is applied. ``spatial_key`` passes to ``train_step`` (EXP-2026-014).
     """
     steps, accumulation = operator.index(steps), operator.index(accumulation)
     microbatch, start_step = operator.index(microbatch), operator.index(start_step)
@@ -563,7 +625,7 @@ def train(
             with torch.autocast(device_type=device_type, dtype=torch.bfloat16, enabled=precision == "bf16"):
                 loss = train_step(
                     unet, cache, sampler.batch(microbatch), noise_scheduler, rng=rng, generator=generator,
-                    **({} if stats is None else {"stats": stats}),
+                    spatial_key=spatial_key, **({} if stats is None else {"stats": stats}),
                 )
             value = float(loss.detach())
             if not math.isfinite(value):

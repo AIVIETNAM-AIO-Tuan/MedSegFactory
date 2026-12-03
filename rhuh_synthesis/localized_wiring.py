@@ -653,3 +653,149 @@ def _review_pages(folder, cfg, arrays, inputs, outputs, composed, sampler, zs, p
         title = f"EXP-2026-008 D2 {arm} seed {seed}: training patient; the scenario is supplied, not the real outcome"
         save_overfit_pages(folder / f"{arm}_seed{seed}.png", rows, title=title, columns=GRID_COLUMNS,
                            mask_keys=("label", "generated_mask"), panel_inches=panel_inches, dpi=dpi)
+
+
+# ------------------------------------------------------------------------------ EXP-2026-014: scenario sampler ----
+
+def _tensor_sha256(*tensors):
+    import hashlib
+
+    digest = hashlib.sha256()
+    for tensor in tensors:
+        array = np.ascontiguousarray(torch.as_tensor(tensor).detach().cpu().numpy())
+        digest.update(str((array.dtype.str, array.shape)).encode())
+        digest.update(array.tobytes())
+    return digest.hexdigest()
+
+
+class ScenarioSampler:
+    """EXP-2026-014 (card 6.4 and 8): one patient's generated extent on the working grid, shared by every arm,
+    scenario and seed.
+
+    Built from pre-op inputs only: the T1ce and its labels (``z_pre``, ``m_pre``), the card's source image
+    (``env.source``: ``level_start`` at f = 0.5 inside the fixed pre-op K), the empty mask's clean latent, F's any-pixel
+    latent support (the image region) and every latent cell of the crop (the mask region: the free mask stream is never
+    anchored), each scenario envelope's latent SDF and the four global prompts. ``env`` is a
+    ``scaffold_conditioning.Envelopes``.
+
+    ``run`` takes the arm's spatial channel (None for H11; for H12 the scenario's SDF, appended to ``m_pre`` so that it
+    reaches both streams and both CFG rows at every timestep), the volume-level rET flag and the seed. The noise is drawn
+    for the whole slice list before batching and filtered along the slices (AR(1), each stream on its own), the same
+    for every arm, scenario and flag of one seed; both sources are noised to ``t_start``. ``path="chunked"`` takes the
+    earlier chunk-by-chunk sampler (``sample_pairs``), for the AR0 old-path parity only.
+    """
+
+    def __init__(self, env, arrays, *, vae, encode_text, codec, batch=6):
+        from .scaffold_conditioning import global_prompts
+
+        self.env, self.vae, self.codec = env, vae, codec
+        zs, crop = env.zs, env.crop
+        self.slice_indices = list(range(zs.start, zs.stop))
+        grid_image = lambda image: np.clip(crop_image(np.asarray(image, np.float32), crop), 0.0, 1.0)
+        pre_label = crop_forward(np.asarray(arrays["pre_label"])[zs], crop).astype(np.uint8)
+        self.z_pre = self._encode(grid_image(np.asarray(arrays["pre_image"], np.float32)[zs]), batch)
+        self.m_pre = mask_fractions(pre_label)
+        self.source = self._encode(grid_image(np.asarray(env.source, np.float32)[zs]), batch)
+        vae_device = next(vae.parameters()).device
+        self.empty = mask_latents(vae, np.zeros(pre_label.shape, np.uint8), mask_codec=codec, device=vae_device,
+                                  batch=batch)
+        self.image_region = latent_support(crop_forward(env.field[zs].astype(np.uint8), crop).astype(bool))
+        self.mask_region = torch.ones_like(self.image_region)
+        valid = crop["axes"][0]["valid"][:, None] & crop["axes"][1]["valid"][None, :]
+        self.valid_grid = np.broadcast_to(valid, pre_label.shape).copy()
+        self.sdf = {q: torch.from_numpy(np.ascontiguousarray(env.latent[q], dtype=np.float32)) for q in env.q_set}
+        texts = [""] + [prompt for flag in (0, 1) for prompt in global_prompts(flag)]
+        self.text = {t: e.detach().to("cpu", torch.float32) for t, e in zip(texts, encode_text(texts))}
+        self.inputs_sha256 = _tensor_sha256(self.z_pre, self.m_pre, self.source, self.empty, self.image_region,
+                                            self.mask_region)
+
+    def _encode(self, images, batch):
+        parts = []
+        for start in range(0, len(images), batch):
+            x = torch.from_numpy(np.ascontiguousarray(images[start : start + batch], dtype=np.float32))[:, None]
+            parts.append(encode_pre_image(self.vae, x).float().cpu())
+        return torch.cat(parts)
+
+    def noise(self, seed, rho):
+        """``[2L, 4, h, w]`` CPU noise of one seed (rows ``:L`` image, ``L:`` mask), AR(1)-filtered along the slices."""
+        z = self.z_pre
+        eta = torch.randn((2 * len(z), *z.shape[1:]), generator=torch.Generator().manual_seed(int(seed)))
+        return ar1_noise(eta, rho, self.slice_indices)
+
+    def conditions(self, sdf):
+        """``m_pre`` of one arm: the pre-op fractions, plus the clean SDF channel when ``sdf`` is given."""
+        if sdf is None:
+            return self.m_pre
+        sdf = torch.as_tensor(sdf, dtype=self.m_pre.dtype)
+        if tuple(sdf.shape) != (len(self.m_pre), 1) + tuple(self.m_pre.shape[2:]):
+            raise ValueError(f"The SDF {tuple(sdf.shape)} does not match the latent grid {tuple(self.m_pre.shape)}")
+        return torch.cat([self.m_pre, sdf], dim=1)
+
+    def input_record(self, sdf, flag, seed, rho):
+        """Hashes of everything a run reads besides the model: shared inputs, the arm's conditions, prompts, noise."""
+        from .scaffold_conditioning import global_prompts
+
+        return {"shared_sha256": self.inputs_sha256, "m_pre_sha256": _tensor_sha256(self.conditions(sdf)),
+                "prompts": list(global_prompts(flag)), "noise_sha256": _tensor_sha256(self.noise(seed, rho)),
+                "slices": [self.slice_indices[0], len(self.slice_indices)]}
+
+    @torch.no_grad()
+    def run(self, unet, scheduler, *, sdf, flag, seed, rho, t_start, num_inference_steps, guidance_scale, batch,
+            path="sequence"):
+        """Sample the extent: ``{"images" [L, H, W], "labels" [L, H, W] uint8, "soft" [L, 3, H, W] (the decoded class
+        channels in [0, 1] before the codec's argmax), "image_latents", "mask_latents"}`` on the working grid."""
+        from .scaffold_conditioning import global_prompts
+
+        reference = next(unet.parameters())
+        device, dtype = reference.device, reference.dtype
+        n = len(self.z_pre)
+        noise = self.noise(seed, rho)
+        image_prompt, mask_prompt = global_prompts(flag)
+        embed = lambda text: self.text[text].to(device=device, dtype=dtype)[None].expand(n, -1, -1)
+        image_text, mask_text, empty = embed(image_prompt), embed(mask_prompt), embed("")
+        z_pre = self.z_pre.to(device=device, dtype=dtype)
+        m_pre = self.conditions(sdf).to(device=device, dtype=dtype)
+        if path == "sequence":
+            edit = LocalizedEdit(self.source, self.empty, noise, self.image_region, self.mask_region, int(t_start), False)
+            image_latents, mask_latents = sample_sequence(
+                unet, scheduler, z_pre, m_pre, image_text, empty, mask_text, empty, edit=edit, batch=batch,
+                num_inference_steps=num_inference_steps, guidance_scale=guidance_scale)
+        elif path == "chunked":
+            parts_i, parts_m = [], []
+            for start in range(0, n, batch):
+                rows = slice(start, min(start + batch, n))
+                edit = LocalizedEdit(self.source[rows], self.empty[rows], torch.cat([noise[:n][rows], noise[n:][rows]]),
+                                     self.image_region[rows], self.mask_region[rows], int(t_start), False)
+                a, b = sample_pairs(unet, scheduler, z_pre[rows], m_pre[rows], image_text[rows], empty[rows],
+                                    mask_text[rows], empty[rows], num_inference_steps=num_inference_steps,
+                                    guidance_scale=guidance_scale, edit=edit)
+                parts_i.append(a)
+                parts_m.append(b)
+            image_latents, mask_latents = torch.cat(parts_i), torch.cat(parts_m)
+        else:
+            raise ValueError(f"Unknown path {path!r}")
+        out = self.decode(image_latents, mask_latents, batch)
+        out.update(image_latents=image_latents.float().cpu(), mask_latents=mask_latents.float().cpu())
+        return out
+
+    @torch.no_grad()
+    def decode(self, image_latents, mask_latents, batch):
+        """One VAE decode per mask chunk gives both the codec's integer labels and the soft class channels."""
+        from .codec import MASK_CODECS
+
+        decode_labels = MASK_CODECS[self.codec][1]
+        scale = float(self.vae.config.scaling_factor)
+        reference = next(self.vae.parameters())
+        images, labels, soft = [], [], []
+        for start in range(0, len(image_latents), batch):
+            part = slice(start, min(start + batch, len(image_latents)))
+            images.append(decode_images(self.vae, image_latents[part]))
+            decoded = self.vae.decode(mask_latents[part].to(device=reference.device, dtype=reference.dtype)
+                                      / scale).sample.float().cpu().numpy()
+            labels.append(decode_labels(decoded))
+            soft.append(np.clip(decoded / 2.0 + 0.5, 0.0, 1.0).astype(np.float32))
+        images = np.concatenate(images)
+        bad = [self.slice_indices[i] for i in range(len(images)) if not np.isfinite(images[i]).all()]
+        if bad:
+            raise FloatingPointError(f"Non-finite decoded image on frame slice(s) {bad}")
+        return {"images": images, "labels": np.concatenate(labels).astype(np.uint8), "soft": np.concatenate(soft)}
