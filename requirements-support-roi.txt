@@ -4,6 +4,8 @@ scipy==1.18.1
 nibabel==5.5.0
 SimpleITK==2.5.8
 matplotlib==3.11.2
+# rhuh_qc imports its viewer module eagerly, including for headless QC.
+ipywidgets==8.1.9
 pandas==2.3.3
 pydicom==3.0.2
 pytest==9.2.0
