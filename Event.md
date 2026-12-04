@@ -1853,3 +1853,13 @@ after run r1.
 - Thin notebook clones an exact code commit, isolates pinned CPU packages and calls Python CLI functions. No fixed GPU metadata, manual code upload, Torch or model auth. Existing DriveRun handles local-runtime output sync/recursive restore with server MD5; INPUT mount remains read-only to this workflow.
 - Final94 synthetic/mock/physical-transform tests passed6.31s; Ruff passed; six notebook code cells parse with empty outputs and no accelerator metadata. Corrected original-mode provenance, optional-source coupling, notebook-context startup, independent pair pull/coverage readback and budget-stop reporting before handoff.
 - Real pilot remains NOT_RUN:planned6 TRAIN patients/12 source volumes, optional3 patients/6 native volumes. No patient baseline effect/CI, no healthy-tissue or full-cavity validation, no U2/D3 promotion. Next:researcher runs preflight then support on Colab; native optional when the bound prior QC folder is available.
+
+- Delivery verified on GitHub:branch codex/geometry-signal, notebook commit b346cbf50b3627f83fde0c57390d9e30460ed853, pinned code b9ac2c5a1ff74bfa8c78c6fa330c3062a913b2d9. Remote branch SHA confirmed. New thin notebook copied into main notebooks directory; Claude checkout/branch untouched. All new real-patient execution remains user-Colab NOT_RUN.
+
+
+## 2026-12-05 - Correct support notebook Run-all workflow
+
+- Inspected the researcher-saved notebook:preflight completed6/6 source patients with exit0, but support/native never ran and0 PNGs was expected. This is orchestration/wording confusion, not measured patient exclusion or support failure.
+- Replayed actual notebook phase cells against a mocked runner:before correction2failed/2passed. Split preflight, support, optional native(defaultFalse) and report into explicit cells; Run-all now processes source support. Display selects the most advanced report snapshot instead of presenting historical preflight zero-completion as the outcome.
+- Final9focused notebook/Drive-mock tests passed0.35s; Ruff passed; all9code cells parse and UTF-8/empty-output/no-GPU-metadata checks pass. Scientific backend stays pinned tob9ac2c5a1ff74bfa8c78c6fa330c3062a913b2d9; roles, geometry, thresholds and existing run identities unchanged. The executed user notebook remains byte-identical with a private evidence copy. No patient-volume processing ran locally.
+- Existing runtime:launch support using current run_drive and RUN_TAG, then report; native only when bound inputs were configured at run creation. No new run is needed merely to advance from preflight to support.
