@@ -1753,3 +1753,12 @@ after run r1.
 - Hardening before crop improves cavity geometry fidelity while retaining T08/T12 failures and frequent own-input channel MAE failures. All readouts remain reported. Their differing targets/support constrain MAE interpretation.
 - Agreement with rule-derived C_ref is measured. Its anatomical completeness remains unverified. The existing representation stop and patient roles remain in force. A follow-up change needs its own specified experiment.
 - Published the diagnostic code as 50f322b on codex/scaffold-preop-a1. The committed module/config blobs match the exact executed hashes. Independent final verification passed 24 patients and 228 NIfTI. The detailed report and patient assets remain in ignored local run storage.
+
+
+## 2026-12-04 - RAM 2 restoration plan
+
+- The researcher requested a detailed plan for restoring blurred postoperative T1ce after the T08 source-quality review. Added experiments/registry/EXP-2026-014-A1-RAM2.md with status PLAN_FOR_REVIEW.
+- Proposed source audit first, then six train-only reference patients split into two calibration and four evaluation cases, with T08 as a separate real-blur case. Clinical source provenance and acquisition resolution remain to be verified.
+- Defined known/estimated/assumed physics, source-only selection, paired Tikhonov/copy baselines, PSNR primary, rET image-ROI and three-axis gradient guards, patient-level uncertainty, clinician review and a proposed 45-minute GPU cap.
+- Fixed model-assisted derivative provenance and the relation to frozen C_ref and existing MSF gates. Numerical margins and cohort/budget are planning proposals. RAM 2 implementation and inference remain pending.
+- Verified UTF-8, relative document links and plan consistency. Planning-only change.
