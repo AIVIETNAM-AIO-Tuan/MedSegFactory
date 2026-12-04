@@ -1168,3 +1168,14 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Defined known/estimated/assumed physics, source-only selection, paired Tikhonov/copy baselines, PSNR primary, rET image-ROI and three-axis gradient guards, patient-level uncertainty, clinician review and a proposed 45-minute GPU cap.
 - Fixed model-assisted derivative provenance and the relation to frozen C_ref and existing MSF gates. Numerical margins and cohort/budget are planning proposals. RAM 2 implementation and inference remain pending.
 - Verified UTF-8, relative document links and plan consistency. Planning-only change.
+
+## 2026-12-04 - RAM 2 pilot implementation verified; source QC and model access pending
+
+- Built the approved train-only restoration pilot in four Python modules plus a pinned-config Colab launcher on codex/scaffold-preop-a1. Classical FFT Tikhonov and RAM 2 share the same discrete Gaussian physics, padding and intensity scale. No MSF training, original masks or existing experiment outputs were changed.
+- Scientific scope: MRI restoration is separate from the T12 mask-only VAE failure. Frozen C_ref and the D3 stop remain in force. ESTIMATED_A is explicitly not ready; real T08 uses ASSUMED_A only after the controlled numerical gates.
+- Actual source run ram2_build_r2: 24/24 source pairs pass canonical geometry; 24 source-QC grids and 2/2 native T08 DICOM exports. Native 3D +C looks more detailed, but NIfTI lineage remains SOURCE_UNRESOLVED. No six-case human QC cohort has been selected.
+- Final verification: 62 tests passed in 42.77 s (46 restoration tests and 16 existing DICOM tests), with Ruff clean. Tests cover FFT/adjoint, physical metrics, source/output hashes, patient roles, exact saved-NIfTI rescoring, seeded probes, partial denominators, Drive checkpoint callbacks and resume. All neural-workflow integration tests use an explicitly identified fixture backend, not pretrained RAM 2.
+- Actual CPU phase calls: source_audit OK, freeze_cohort REFERENCE_QC_REQUIRED, estimated_physics_eval ESTIMATOR_NOT_READY, report ENGINEERING_ONLY. JUnit and patient assets are Git-ignored under data/RHUH-GBM/restoration/EXP-2026-014-A1-RAM2/ram2_build_r2/.
+- Config/model revisions are pinned; notebook leaves hardware assignment to the researcher, uses HF_TOKEN Secrets, clones code and has no manual script upload. Budget journals are persisted before GPU work and complete units synced separately.
+- Pretrained inference and restoration-vs-baseline effect/CI: NOT RUN. Configured HF account still returns 403; researcher will open access. Two independent source-QC forms are also pending. No clinical restoration or teacher-utility claim is made.
+- Next smallest step: fill/copy two source-QC forms, grant RAM 2 access to the runtime's HF account, then run profile and classical calibration before the four-patient controlled evaluation.

@@ -1762,3 +1762,11 @@ after run r1.
 - Defined known/estimated/assumed physics, source-only selection, paired Tikhonov/copy baselines, PSNR primary, rET image-ROI and three-axis gradient guards, patient-level uncertainty, clinician review and a proposed 45-minute GPU cap.
 - Fixed model-assisted derivative provenance and the relation to frozen C_ref and existing MSF gates. Numerical margins and cohort/budget are planning proposals. RAM 2 implementation and inference remain pending.
 - Verified UTF-8, relative document links and plan consistency. Planning-only change.
+
+## 2026-12-04 - RAM 2 implementation authorized and bounded pilot built
+
+- Researcher requested building the restoration experiment despite judging MRI blur an unlikely explanation for T12's mask roundtrip failure, and said they would open RAM 2 access on Hugging Face. Token stays in the runtime/Colab Secrets.
+- Implemented in the isolated codex/scaffold-preop-a1 worktree without changing Claude's files. The original mask representation gate and dataset roles remain unchanged.
+- Implementation specifies an exact FFT solution to the planned Tikhonov objective, common reflect padding/circular physics, float32 RAM 2 with seeded upstream random probes, numerical profile, known/estimated/assumed physics separation, two-reader source selection and immutable NIfTI units. Completed/failing GPU attempts count toward a persistent budget; runtime loss cannot silently reset it when used with the notebook's checkpoint callback.
+- The first source audit ram2_build_r1 retained its native-export directory error. Corrected ram2_build_r2 completed 24 source pairs and two native exports, preserving unresolved source lineage and leaving human QC unfrozen.
+- Verification: 62 tests passed, Ruff clean, notebook AST/API/metadata checked. Actual pretrained RAM 2 has not run; HF access check is 403 and source QC is pending. D3 and teacher approval remain closed.
