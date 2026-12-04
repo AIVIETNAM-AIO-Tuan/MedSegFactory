@@ -1,0 +1,47 @@
+{
+  "experiment": "EXP-2026-014-A1-SUPPORT-ROI",
+  "date": "2026-12-05",
+  "cases": ["T01", "T02", "T03", "T04", "T08", "T12"],
+  "native_cases": ["T02", "T08", "T12"],
+  "visits": ["pre", "post"],
+  "reference_case": "T12",
+  "execution": "researcher_colab_only",
+  "default_source_mode": "export",
+  "expected_accepted_train_count": 24,
+  "experiment_subdir": "synthesis/EXP-2026-001",
+  "original_path_prefix": "data/RHUH-GBM/",
+  "nifti_path_prefix": "PKG - RHUH-GBM-nii-v1/RHUH-GBM_nii_v1/",
+  "source_fingerprints": {
+    "manifest": "4ebb8809d42c428e93a649a6bb722f9a2788032b08c2745f17659c66e2306120",
+    "split": "387c58d3e303a4c91a30ca7ede7e426a8206e82c73129354f88832cfd02f95af",
+    "policy": "3320ddbc903773d48b243ab3490e79235b4a353db8af73e7570c68e67e9d69b4"
+  },
+  "seed": 20261205,
+  "support": {
+    "minimum_border_fraction": 0.9,
+    "minimum_core_coverage": 0.99,
+    "exclusion_ids": [1, 2, 3],
+    "remaining_margins_mm": [0.0, 10.0],
+    "outer_envelope_background_connectivity": 26
+  },
+  "native_alignment": {
+    "fit_spacing_mm": 2.0,
+    "brain_erosion_mm": 3.0,
+    "pathology_exclusion_mm": 10.0,
+    "checkerboard_block_mm": 32.0,
+    "minimum_fit_voxels": 1000,
+    "rigid_rotation_starts_deg": [-3.0, 3.0],
+    "rigid_budget_seconds": 90.0,
+    "affine_budget_seconds": 60.0,
+    "affine_singular_bounds": [0.85, 1.15],
+    "maximum_excluded_fraction": 0.05,
+    "threads": 1
+  },
+  "source_runs": {
+    "anatomy": "qc/compression_20261204_r1",
+    "geometry": "qc/geometry_signal_20261204_r2",
+    "native": "qc/native_pilot_20261204_r1"
+  },
+  "output": "qc/brain_support_roi_20261205_r1",
+  "interpretation": "Existing-support and known-pathology exclusion engineering pilot; not healthy-tissue truth, true pial distance or biological displacement."
+}

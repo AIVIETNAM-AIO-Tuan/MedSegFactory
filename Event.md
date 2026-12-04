@@ -1792,3 +1792,64 @@ after run r1.
 - Authorized train-only extension of the T12 automatic diagnostic uses23 new cases plus a separate T12 reference. Freeze source controls, shared anchors, far fit/heldout split, affected-side proxy, NA rules and patient-bootstrap before new cases. No held-out roles, clinician reference mask or costly model training are used.
 - Primary median local excess0.434116mm,95%CI[-0.020845,0.703267]mm on11/23 eligible does not pass the frozen engineering screen. This does not reject brain shift: surgically missing/strongly changing tissue is not matched and distant tissue may also move. Images and NA cases remain visible; no collapse prior or teacher labels approved.
 - Independent numerical/artifact/statistical verification and saved-result replay pass. Preserve the original Windows manifest logical-digest contract in immutable records; use a separately identified compatibility reporter and raw-hash producer fix for future runs. No thresholds, matching results, completed case records, registration policies or model gates are changed.
+
+## 2026-12-04 - Authorized geometry/signal CPU execution and calibration amendment
+
+- Proceed with train-only CPU diagnostics in a child worktree. Keep T12 out of every amplitude fit and primary group. Use common target-informed residual rigid only for retrospective image controls, with original pre-op mu0 and one pre-fitted intensity window shared across A/B/C/D.
+- Freeze radial technical amplitude grid0/0.5/1/2mm before scoring. Preserve all attempts and NA, and retain historical C4 separately from the new normalization/support definition. Source-only calibration uses subvoxel shifts, rotations and blur through the full fitting pipeline.
+- Known-control shortfalls justify a separately recorded r3 sampling amendment, near64/far256 and180s percase, keeping fit/error thresholds unchanged.33/33 controls pass independent verification. This establishes an engineering floor on three source cases, not postoperative biological motion.
+- Support auditing identifies added foreground/erosion rules as major causes of NA. Preserve strict results and report a post-hoc FOV pixel diagnostic with the same5%cap, explicitly limited to processed/skull-stripped images. No anatomy or clinical-quality promotion follows from it.
+- Subtraction views are descriptive same-visit z(T1ce)-z(T1), carry geometry/provenance and remain subject to partial-volume/registration review. U2/clinical cavity labels/text-model dependencies retain separate pending states.
+
+## 2026-12-04 - Native pilot source findings and bounded T12 sensitivity
+
+- Continue the authorized source/geometry pilot with a versioned native-pre RAS 1 mm frame and direct original sampling, preserving raw data, labels, splits and previous runs. All five TRAIN cases completed; all remain REVIEW_REQUIRED. T02/T08 native post-T1ce retains detail absent in distributed post-op at inspected planes. This supports another native-route comparison, without clinical promotion or confirmed historical series lineage.
+- Freeze a separate T12 PRE-only sensitivity after visible same-visit mismatch: original rigid versus brain-masked rigid (seven fixed starts, 90 s total) versus affine (90 s, singular values 0.85-1.15, positive determinant). Use fixed masks/checkerboard fit and heldout regions; select on fit MI only. Store native_alignment_T12_20261204_r1 separately. Card amendment precedes execution; better MI alone does not approve labels.
+- Subtraction validity means geometric FOV, not intracranial tissue or viable tumor. Keep acquired T1 thickness/spacing, partial volume, unverified bolus time/postoperative hours and unknown historical lineage explicit. Use common-grid images for Slicer overlays; native_original retains each acquisition frame.
+- Native-pilot numerical verification and 24 focused tests/Ruff pass. Do not treat the entire dark-gray intervention region R as cavity C, or coverage expansion as displacement u. Native correspondence uncertainty and cavity-compartment evidence are separate next tests.
+
+### T12 sensitivity decision — 2026-12-04
+
+- Keep the refit rigid as a technical source-alignment candidate, without automatically replacing r1 or choosing affine for its small additional MI gain. New masks and seven starts changed together, so do not attribute the result to masking alone. Require consistent propagation and whole-brain checks in a new run before using the mapping.
+- This PRE-only correction does not measure brain shift and does not explain all pre/post differences in the original distributed cohort. No cavity labels, deformation teachers or generator-training gates are approved by this diagnostic.
+
+### 2026-12-04 - Native transferred-label interpretation
+
+- Original distributed MRI+original mask must be checked before attributing a native overlay mismatch to RHUH annotation quality. T02 controlled figure comparison supports reviewing the source bridge/series correspondence. Do not promote native labels from exact sampling replay or preserved voxel counts alone.
+- Keep T12 same-visit source alignment and cross-visit surgical geometry as distinct questions. The former does not resolve the latter. Record the researcher's correction in the pilot card and separate review report. No new registration or model change was performed during this visual review.
+
+## 2026-12-04 - Frozen PRE compression-proxy implementation
+
+- Use fixed pretrained anatomy, original PRE frame and PRE-only availability gates; no per-patient POST-fitted motion condition for deployment. Preserve T12's cross-visit geometry question, native label-transfer failures and R/C/u distinction. Field direction is a conditional engineering hypothesis; amplitude grid is not a measured biological collapse distribution.
+- Freeze repeated-anatomy gates, reference-plane uncertainty/sign checks and PRE-only secondary-inference skip rule before POST fitting. Keep all24 denominators and original failed cases. Fixed SynthSeg model is not a clinically validated glioma landmark producer.
+- Permit isolated CUDA transfer adapter only after CPU parity; passed exactly on T03 before cohort execution. Run serially within measured VRAM/RAM limits; no GPU training. Calibrations use separate immutable outputs and a preselected/PRE-only extension manifest; no threshold loosening to make U2 available.
+
+
+## 2026-12-05 - Diagnostic decision after PRE proxy and calibration audits
+
+- Preserve all24 TRAIN records and every missing value. CalibrationPASS(12controls,floor1.0mm) cannot substitute for anatomical-reference validity:0 stable references means no U2 fitting or promotion. Actual24x5 score table is NA; no improvement/CI is claimed.
+- Require final complete calibration provenance and the reference-review sidecar in the evaluator API; omitted/partial/tampered records fail before POST target access. Keep test roles, raw data, original masks and historical registration unchanged.
+- Treat anatomy>0 as automatic normal-anatomy support, not validated whole-brain/pial support. The measured14/24 high-core-omission cases and T01/T03 overlays disallow interpreting the stored brain-surface proxy; retain immutable r1 values with an explicit QC warning.
+- Keep the biological question open: neither unavailable proxies nor successful known-motion controls establish absence/presence or patient-specific magnitude of brain shift. No force/stiffness estimate, deformation teacher, generator retraining or D3 approval results.
+- Authoritative evidence and96-test verification are saved privately. Next diagnostic proposal is independent PRE reference/brain-support validation plus a bounded native/distributed source differential; it is not an already measured result.
+
+- Final reviewed narrative: data/RHUH-GBM/qc/compression_20261204_r1/REPORT_vi_final.md. Delivery archive132source/evidence members,22saved-artifact hashes; CRC/member hashes and frozen producer hashes verified. No images or weights in source archive.
+
+
+## 2026-12-05 - Reference-only review of revised doctor RC annotation
+
+- Researcher confirmed week-000-2. Viewed revised Patient-003 RC on matched atlas T1ce/T1/T2/FLAIR in three planes; full RC includes substantial dark-gray contents plus black foci, while Necrotic_NonEnhancing remains separate. Correct the prior black-only cavity interpretation; C_ref completeness and collapse claims remain unverified.
+- NRRD4D layers preserved; SimpleITK array parity and physical geometry pass. Annotation is inprogress and reference-only: no train/eval, threshold/split/source/mask/model/run-score changes. Separate local review and hashed figures saved in data/annotation_reference_review/Patient003_20261205_r1; dated plan comments added.
+
+
+## 2026-12-05 - Existing brain-support source check
+
+- Read-only hash/geometry-checked PRE T01/T03/T12 source foreground covers100% of original core in allthree. Existing source support should be reused/QCd instead of interpreting SynthSeg>0 as full brain. LUMIERE explicit brain masks confirmed; RHUH local NIfTI package has no separately named brain mask. No model, label, source, split or historical output changed. Detailed caveats and native/atlas/subtraction distinctions appended to the GEOMETRY-SIGNAL card.
+
+
+## 2026-12-05 - Support/ROI pilot handed to researcher Colab
+
+- Researcher requests that all new real-MRI work execute in Colab. Implemented source preflight, existing-support/envelope/pathology-excluded ROI, optional same-visit native candidates and immutable report phases in new brain_support Python modules, isolated in codex/geometry-signal. No real patient arrays, registrations, anatomy inference or training for this new pilot ran locally.
+- Thin notebook clones an exact code commit, isolates pinned CPU packages and calls Python CLI functions. No fixed GPU metadata, manual code upload, Torch or model auth. Existing DriveRun handles local-runtime output sync/recursive restore with server MD5; INPUT mount remains read-only to this workflow.
+- Final94 synthetic/mock/physical-transform tests passed6.31s; Ruff passed; six notebook code cells parse with empty outputs and no accelerator metadata. Corrected original-mode provenance, optional-source coupling, notebook-context startup, independent pair pull/coverage readback and budget-stop reporting before handoff.
+- Real pilot remains NOT_RUN:planned6 TRAIN patients/12 source volumes, optional3 patients/6 native volumes. No patient baseline effect/CI, no healthy-tissue or full-cavity validation, no U2/D3 promotion. Next:researcher runs preflight then support on Colab; native optional when the bound prior QC folder is available.

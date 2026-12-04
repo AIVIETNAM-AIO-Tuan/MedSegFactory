@@ -1,0 +1,9 @@
+# Tested CPU-only diagnostic backend; Python >=3.12, isolated from the Colab kernel.
+numpy==2.5.5
+scipy==1.18.1
+nibabel==5.5.0
+SimpleITK==2.5.8
+matplotlib==3.11.2
+pandas==2.3.3
+pydicom==3.0.2
+pytest==9.2.0
