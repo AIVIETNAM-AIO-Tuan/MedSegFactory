@@ -1,0 +1,27 @@
+{
+  "experiment": "EXP-2026-014-A1-SHIFT",
+  "date": "2026-12-04",
+  "status": "frozen_diagnostic",
+  "target": "T12",
+  "dataset": {
+    "nifti_subdir": "PKG - RHUH-GBM-nii-v1/RHUH-GBM_nii_v1",
+    "experiment_subdir": "synthesis/EXP-2026-001",
+    "export_subdir": "export_v1/train"
+  },
+  "matching": {
+    "patch_voxels": 15, "stride_voxels": 8, "search_voxels": 10,
+    "ncc_min": 0.70, "peak_gap_min": 0.03, "peak_exclusion_voxels": 2,
+    "patch_std_min": 0.05, "reverse_tolerance_mm": 1.5,
+    "foreground_erosion_mm": 3, "lesion_exclusion_mm": 5,
+    "far_mm": 30, "block_mm": 32, "max_near": 256, "max_far": 768,
+    "seed": 20261204
+  },
+  "fit": {"seed": 20261204, "ransac_trials": 256, "inlier_mm": 2.0,
+    "minimum_fit": 24, "minimum_heldout_far": 12, "minimum_near": 12},
+  "sensitivities": [
+    {"name": "exclusion10", "lesion_exclusion_mm": 10},
+    {"name": "erosion9", "foreground_erosion_mm": 9}
+  ],
+  "secondary_channel": "t1",
+  "budget_seconds": 1200
+}
