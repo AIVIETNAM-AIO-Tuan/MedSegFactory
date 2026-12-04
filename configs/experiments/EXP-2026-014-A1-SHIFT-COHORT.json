@@ -1,0 +1,139 @@
+{
+  "experiment": "EXP-2026-014-A1-SHIFT-COHORT",
+  "date": "2026-12-04",
+  "status": "frozen_diagnostic",
+  "parent_config": "configs/experiments/EXP-2026-014-A1-SHIFT.json",
+  "instrument_config": "configs/experiments/EXP-2026-014-A1-SHIFT-AUTO_r2.json",
+  "aliases": [
+    "T01",
+    "T02",
+    "T03",
+    "T04",
+    "T05",
+    "T06",
+    "T07",
+    "T08",
+    "T09",
+    "T10",
+    "T11",
+    "T12",
+    "T13",
+    "T14",
+    "T15",
+    "T16",
+    "T17",
+    "T18",
+    "T19",
+    "T20",
+    "T21",
+    "T22",
+    "T23",
+    "T24"
+  ],
+  "reference_case": "T12",
+  "matching": {
+    "patch_voxels": 7,
+    "stride_voxels": 8,
+    "search_voxels": 8,
+    "ncc_min": 0.7,
+    "peak_gap_min": 0.03,
+    "peak_exclusion_voxels": 2,
+    "patch_std_min": 0.05,
+    "reverse_tolerance_mm": 1.5,
+    "foreground_erosion_mm": 3,
+    "lesion_exclusion_mm": 0,
+    "far_mm": 30,
+    "block_mm": 32,
+    "max_near": 128,
+    "max_far": 256,
+    "seed": 20261204,
+    "descriptor_mse_max": 0.2,
+    "descriptor_gap_min": 0.005,
+    "descriptor_sigma": 0.8,
+    "descriptor_truncate": 2.0,
+    "descriptor_neighbour_voxels": 1,
+    "descriptor_halo_voxels": 3
+  },
+  "real_panel": [
+    {
+      "name": "t1ce_ncc7",
+      "channel": "t1ce",
+      "method": "ncc",
+      "patch_voxels": 7
+    },
+    {
+      "name": "t1ce_ncc11",
+      "channel": "t1ce",
+      "method": "ncc",
+      "patch_voxels": 11
+    },
+    {
+      "name": "t1ce_ncc15",
+      "channel": "t1ce",
+      "method": "ncc",
+      "patch_voxels": 15
+    },
+    {
+      "name": "t1ce_descriptor7",
+      "channel": "t1ce",
+      "method": "descriptor",
+      "patch_voxels": 7
+    },
+    {
+      "name": "t1_ncc7",
+      "channel": "t1",
+      "method": "ncc",
+      "patch_voxels": 7
+    },
+    {
+      "name": "t1_descriptor7",
+      "channel": "t1",
+      "method": "descriptor",
+      "patch_voxels": 7
+    }
+  ],
+  "controls": {
+    "crop_voxels": 128,
+    "methods": [
+      "ncc",
+      "descriptor"
+    ],
+    "names": [
+      "identity",
+      "translation"
+    ],
+    "translation_zyx_voxels": [
+      1,
+      -3,
+      2
+    ],
+    "gain": 1.7,
+    "offset": 0.4,
+    "blur_sigma_voxels": 1.0,
+    "hole_radius_mm": 8.0,
+    "shear_max_A_mm": 4.0,
+    "shear_sigma_mm": 18.0,
+    "minimum_near": 8,
+    "minimum_far": 8,
+    "median_error_max_mm": 1.0,
+    "p90_error_max_mm": 2.0,
+    "error_over_2mm_fraction_max": 0.1,
+    "focus_hole_anchors": false
+  },
+  "calibration_matching_overrides": {
+    "max_near": 16,
+    "max_far": 16
+  },
+  "statistics": {
+    "bootstrap_resamples": 10000,
+    "seed": 20261204,
+    "minimum_ci_patients": 8,
+    "minimum_subgroup_points": 8,
+    "practical_delta_mm": 1.0,
+    "affected_side_fraction": 0.8
+  },
+  "budget_seconds_per_case": 600,
+  "cohort_matching_budget_seconds": 5400,
+  "workers": 1,
+  "revision": "r2_reviewed_before_new_patient_expansion"
+}

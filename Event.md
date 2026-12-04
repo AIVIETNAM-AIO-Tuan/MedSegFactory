@@ -1785,3 +1785,10 @@ after run r1.
 - SHIFT-AUTO uses known-motion and zero-motion stress controls before interpreting fixed-method image correspondences. Independent review adds full descriptor footprint, explicit rejected denominators, parent-config binding and focused missing-tissue exposure in a fresh r2. Original r1 and executed-code archive retained.
 - Technical tests and reproducibility checks pass; case-level findings remain heterogeneous and selected. T1 lacks enough correspondence, native lineage and MRI distortion are unresolved, and original focal NCC matches lack consistent cross-method support. No expert ground truth, collapse distribution, deformation-model approval, generator training or D3 reopening follows.
 - Plot-only revisions use explicit foreground because raw source background is negative nonzero; no image/matching metrics changed. Patient assets and coordinate-level records remain local and ignored.
+
+
+## 2026-12-04 - Cohort extension completed; physical cause remains inconclusive
+
+- Authorized train-only extension of the T12 automatic diagnostic uses23 new cases plus a separate T12 reference. Freeze source controls, shared anchors, far fit/heldout split, affected-side proxy, NA rules and patient-bootstrap before new cases. No held-out roles, clinician reference mask or costly model training are used.
+- Primary median local excess0.434116mm,95%CI[-0.020845,0.703267]mm on11/23 eligible does not pass the frozen engineering screen. This does not reject brain shift: surgically missing/strongly changing tissue is not matched and distant tissue may also move. Images and NA cases remain visible; no collapse prior or teacher labels approved.
+- Independent numerical/artifact/statistical verification and saved-result replay pass. Preserve the original Windows manifest logical-digest contract in immutable records; use a separately identified compatibility reporter and raw-hash producer fix for future runs. No thresholds, matching results, completed case records, registration policies or model gates are changed.
