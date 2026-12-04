@@ -1777,3 +1777,11 @@ after run r1.
 - Before patient matching, corrected the redundant erosion-5 sensitivity to erosion-9: fully valid 15-voxel patches already force an 8 mm foreground margin on this grid. Independent reviewer agreed; card records this logical amendment.
 - Diagnostic completed on one accepted training patient without modifying originals or model inputs. Primary summaries do not substantiate broad large displacement; a retrospective small cluster of anterior 3-4 mm image correspondences remains a candidate for expert review. This is not validated brain-shift ground truth or an approved deformation-module change.
 - Source preprocessing and cavity-signal heterogeneity remain relevant confounds. Report and patient assets stay Git-ignored; only reusable code/config, protocol and deidentified aggregate findings belong to the code branch. Existing mask-VAE gate and data roles remain intact.
+
+
+## 2026-12-04 - Automatic brain-shift investigation authorized and completed
+
+- Researcher excludes doctor landmark annotation from the work scope and authorizes an automatic instrument/source/robustness check. Keep patient roles and immutable source/model records.
+- SHIFT-AUTO uses known-motion and zero-motion stress controls before interpreting fixed-method image correspondences. Independent review adds full descriptor footprint, explicit rejected denominators, parent-config binding and focused missing-tissue exposure in a fresh r2. Original r1 and executed-code archive retained.
+- Technical tests and reproducibility checks pass; case-level findings remain heterogeneous and selected. T1 lacks enough correspondence, native lineage and MRI distortion are unresolved, and original focal NCC matches lack consistent cross-method support. No expert ground truth, collapse distribution, deformation-model approval, generator training or D3 reopening follows.
+- Plot-only revisions use explicit foreground because raw source background is negative nonzero; no image/matching metrics changed. Patient assets and coordinate-level records remain local and ignored.
