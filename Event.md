@@ -2113,3 +2113,24 @@ after run r1.
   the real UNets and all previous TEXT3D controls. RuffPASS. Tiny random-weight CPU tests do not verify the
   full SD-sized checkpoint, ColabPython3.13, GPU VRAM/throughput or the500-update train/generation result.
 - Preserve failed records; updated pinned notebook uses a new run tag. No localGPU or clinical-quality claim.
+
+
+## 2026-12-05 - Reduce Drive I/O and remove capacity/probe checks
+
+- Researcher explicitly requests grouped, fewer Drive calls and no capacity checks. TEXT3D skips the
+  old create/update/download/delete preflight probe. Legacy preflight also no longer calls about/storageQuota;
+  its free_gib compatibility value is None. No model/dependency version changed.
+- DriveInventory is shared between output and K1 within one API/account session. Complete paginated directory
+  listings are reused; create/upload responses update metadata, including modifiedTime and verified MD5.
+  sync(paths) publishes only changed groups plus pending failures, never paths outside output; sync() remains
+  available to old callers. Generation publishes one patient/arm group. A failure publishes partial logs once.
+- Final confirmation refreshes each relevant directory once per round and retains authoritative MD5 checks.
+  Existing-run protection uses fresh metadata; uncertain folder creation/upload failures reconcile on retry
+  rather than create duplicates or stop training. Local originals remain available when Drive fails.
+- Actually run:85focusedCPUtests PASS20.73s, RuffPASS, on Diffusers0.40.0/Transformers5.17.0 unchanged.
+  Includes18 counting-Drive tests, launcher no-probe/selective-publish/failure-log integration and real small
+  UNet forward/backward regressions. No live Drive traffic or GPU training was run.
+- Matched fakeAPI8groups x5files: metadata listings52->10(-80.77%), total counted requests100->58(-42%);
+  media uploads40->40 and foldercreates8->8, final40-file content identical by MD5. Final-source r2 report
+  preserves r1. This does not claim a real network speedup or guarantee against all server rate limits.
+- Notebook pin/run tag updated; sources, splits, targets, checkpoints and completed records remain unchanged.

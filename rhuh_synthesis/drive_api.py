@@ -13,7 +13,9 @@ from another project, tested there on the same kind of setup:
 4. A failed upload never stops a run: ``sync`` reports it and a later call retries.
 5. At the end, ``confirm`` is True only when the server reports the local MD5 of every file.
 
-``preflight`` stops a notebook before any GPU time if the account cannot write there.
+Session-scoped inventories avoid repeated listings. ``sync(paths=...)`` publishes
+only a changed group plus pending failures; final confirmation refreshes metadata.
+The legacy explicit ``preflight`` probe does not query account storage capacity.
 Reading input exports through the mount stays allowed; these rules are for run outputs.
 """
 
@@ -22,6 +24,7 @@ import io
 import os
 import shutil
 import time
+from itertools import chain
 from pathlib import Path
 
 FOLDER = "application/vnd.google-apps.folder"
@@ -82,7 +85,58 @@ def children(api, parent, name=None, folders_only=False):
             return found
 
 
-def follow_path(api, names, root="root"):
+class DriveInventory:
+    """Complete directory metadata, shared only within one authenticated session."""
+
+    def __init__(self, api):
+        self.api = api
+        self._children = {}
+        self._errors = {}
+        self.created = set()
+        self._shared_roots = {}
+
+    def reset_errors(self):
+        self._errors.clear()
+
+    def children(self, parent, *, refresh=False):
+        if refresh:
+            self.invalidate(parent)
+        if parent in self._errors:
+            raise self._errors[parent]
+        if parent not in self._children:
+            try:
+                self._children[parent] = children(self.api, parent)
+            except Exception as error:
+                self._errors[parent] = error
+                raise
+        return [dict(item) for item in self._children[parent]]
+
+    def remember(self, parent, item):
+        # A single response must not masquerade as a complete folder inventory.
+        if parent in self._children:
+            self._children[parent] = [old for old in self._children[parent] if old["id"] != item["id"]]
+            self._children[parent].append(dict(item))
+
+    def new_folder(self, parent, name, folder_id):
+        self.remember(parent, {"id": folder_id, "name": name, "mimeType": FOLDER})
+        self._children[folder_id] = []
+        self.created.add(folder_id)
+
+    def invalidate(self, parent):
+        self._children.pop(parent, None)
+        self._errors.pop(parent, None)
+
+    def failed(self, parent, error):
+        self.invalidate(parent)
+        self._errors[parent] = error
+
+    def forget(self, parent, file_id):
+        if parent in self._children:
+            self._children[parent] = [item for item in self._children[parent] if item["id"] != file_id]
+        self.invalidate(file_id)
+
+
+def follow_path(api, names, root="root", *, inventory=None):
     """Folder ID at ``names`` from ``root``, through shortcuts; None if absent.
 
     Among same-named folders the most recently modified wins. If the first name is not
@@ -91,17 +145,31 @@ def follow_path(api, names, root="root"):
     current = root
     for depth, name in enumerate(names):
         options = []
-        for item in children(api, current, name):
+        items = (inventory.children(current) if inventory is not None else children(api, current, name))
+        for item in items:
+            if item["name"] != name:
+                continue
             details = item.get("shortcutDetails") or {}
             if item["mimeType"] == FOLDER:
                 options.append((item.get("modifiedTime", ""), item["id"]))
             elif item["mimeType"] == SHORTCUT and details.get("targetMimeType") == FOLDER:
                 options.append((item.get("modifiedTime", ""), details["targetId"]))
         if not options and depth == 0 and root == "root":
-            page = api.files().list(q=f"name = '{_quoted(name)}' and mimeType = '{FOLDER}' and trashed = false",
-                                    includeItemsFromAllDrives=True, supportsAllDrives=True,
-                                    fields=_FILE_FIELDS).execute(num_retries=RETRIES)
-            options = [(item.get("modifiedTime", ""), item["id"]) for item in page.get("files", [])]
+            cached = inventory._shared_roots.get(name) if inventory is not None else None
+            if cached is None:
+                cached, token = [], None
+                while True:
+                    page = api.files().list(q=f"name = '{_quoted(name)}' and mimeType = '{FOLDER}' and trashed = false",
+                                            pageSize=1000, pageToken=token,
+                                            includeItemsFromAllDrives=True, supportsAllDrives=True,
+                                            fields=_FILE_FIELDS).execute(num_retries=RETRIES)
+                    cached += page.get("files", [])
+                    token = page.get("nextPageToken")
+                    if not token:
+                        break
+                if inventory is not None:
+                    inventory._shared_roots[name] = cached
+            options = [(item.get("modifiedTime", ""), item["id"]) for item in cached]
         if not options:
             return None
         current = max(options)[1]
@@ -114,54 +182,77 @@ def _create_folder(api, name, parent):
                               supportsAllDrives=True).execute()["id"]
 
 
-def _one_folder(api, parent, name, create):
+def _one_folder(api, parent, name, create, *, inventory=None):
     """ID of folder ``name`` in ``parent``. Same-named folders: warn and use the newest. Missing: create or None."""
-    found = children(api, parent, name, folders_only=True)
+    found = (children(api, parent, name, folders_only=True) if inventory is None else
+             [item for item in inventory.children(parent) if item["name"] == name and item["mimeType"] == FOLDER])
     if found:
         if len(found) > 1:
             print(f"Warning: {len(found)} folders named {name!r} on Drive; using the most recently modified")
         return _newest(found)["id"]
-    return _create_folder(api, name, parent) if create else None
+    if not create:
+        return None
+    try:
+        folder_id = _create_folder(api, name, parent)
+    except Exception as error:
+        # A timed-out create may have succeeded. Reconcile on the next group,
+        # rather than repeat a create for every file in this group.
+        if inventory is not None:
+            inventory.failed(parent, error)
+        raise
+    if inventory is not None:
+        inventory.new_folder(parent, name, folder_id)
+    return folder_id
 
 
 class DriveRun:
     """One run folder addressed by ID, mirroring a local folder that holds the originals."""
 
-    def __init__(self, api, folder_id, local):
-        self.api, self.folder_id, self.local = api, folder_id, Path(local)
+    def __init__(self, api, folder_id, local, *, inventory=None):
+        self.api, self.folder_id, self.local = api, folder_id, Path(local).resolve()
+        self.inventory = inventory if inventory is not None else DriveInventory(api)
+        if self.inventory.api is not api:
+            raise ValueError("A Drive inventory cannot be shared across API/account sessions")
         self._folders = {}
         self._digests = {}
+        self._pending = set()
 
     @classmethod
-    def open(cls, api, base_names, run_names, local, *, expect_in_base=(), create=False):
+    def open(cls, api, base_names, run_names, local, *, expect_in_base=(), create=False, inventory=None):
         """Find the run folder below ``base_names``.
 
         ``create=True`` starts a new run: missing folders are created through the API and
         a run folder that already has content is refused. ``create=False`` needs the
         folder to exist. ``expect_in_base`` names folders that prove the base is the right one.
         """
-        base = follow_path(api, base_names)
+        inventory = inventory if inventory is not None else DriveInventory(api)
+        if inventory.api is not api:
+            raise ValueError("A Drive inventory cannot be shared across API/account sessions")
+        inventory.reset_errors()
+        previously_created = set(inventory.created)
+        base = follow_path(api, base_names, inventory=inventory)
         if base is None:
             raise FileNotFoundError(f"{'/'.join(base_names)} not found through the Drive API with this account")
-        present = {item["name"] for item in children(api, base, folders_only=True)}
+        present = {item["name"] for item in inventory.children(base) if item["mimeType"] == FOLDER}
         absent = [name for name in expect_in_base if name not in present]
         if absent:
             raise ValueError(f"{'/'.join(base_names)} lacks {absent}: this is not the expected folder")
         current = base
         for name in run_names:
-            current = _one_folder(api, current, name, create)
+            current = _one_folder(api, current, name, create, inventory=inventory)
             if current is None:
                 raise FileNotFoundError(f"{'/'.join(run_names)} not found on Drive: part 1 must finish first")
-        if create and children(api, current):
+        created_now = current in inventory.created and current not in previously_created
+        if create and inventory.children(current, refresh=not created_now):
             raise FileExistsError(f"{'/'.join(run_names)} already has files on Drive: choose a new RUN_TAG")
-        return cls(api, current, local)
+        return cls(api, current, local, inventory=inventory)
 
     def _folder(self, relative_dir, *, create):
         current, prefix = self.folder_id, ()
         for part in Path(relative_dir).parts:
             prefix += (part,)
             if prefix not in self._folders:
-                found = _one_folder(self.api, current, part, create)
+                found = _one_folder(self.api, current, part, create, inventory=self.inventory)
                 if found is None:
                     return None
                 self._folders[prefix] = found
@@ -177,12 +268,13 @@ class DriveRun:
 
     def _upload(self, path, name, folder, existing_id):
         files = self.api.files()
+        fields = "id,name,mimeType,md5Checksum,modifiedTime"
         if existing_id:
-            request = files.update(fileId=existing_id, media_body=_media(path), fields="id,md5Checksum",
+            request = files.update(fileId=existing_id, media_body=_media(path), fields=fields,
                                    supportsAllDrives=True)
         else:
             request = files.create(body={"name": name, "parents": [folder]}, media_body=_media(path),
-                                   fields="id,md5Checksum", supportsAllDrives=True)
+                                   fields=fields, supportsAllDrives=True)
         response = None
         while response is None:
             _, response = request.next_chunk(num_retries=RETRIES)
@@ -191,42 +283,80 @@ class DriveRun:
         local = self._digest(path)
         if server != local:
             raise ValueError(f"server MD5 {server} differs from local {local}")
+        return {**response, "name": name, "mimeType": response.get("mimeType", "application/octet-stream"),
+                "md5Checksum": server}
 
     def _local_files(self):
         return sorted(p for p in self.local.rglob("*") if p.is_file() and ".partial" not in p.name)
 
-    def sync(self):
+    def sync(self, paths=None):
         """Upload local files the server lacks or holds with another MD5. Never raises (rule 4).
 
-        A file that changed, like the growing training log, is updated in place, so it
+        ``paths`` is a changed group (absolute or relative to ``local``); None keeps
+        the full local scan API. Pending failures join the next group automatically.
+        Successful upload responses populate the session inventory. A changed log
         keeps its ID. Returns ``{"uploaded", "kept", "failed": {file: reason}}``.
         """
-        uploaded, kept, failed, listings = 0, 0, {}, {}
-        for path in self._local_files():
+        uploaded, kept, failed = 0, 0, {}
+        self.inventory.reset_errors()
+        deferred_folders = set()
+        selected = set()
+        for original in chain(tuple(self._pending), self._local_files() if paths is None else paths):
+            candidate = Path(original)
+            candidate = candidate if candidate.is_absolute() else self.local / candidate
+            path = candidate.resolve()
+            if not path.is_relative_to(self.local):
+                failed[str(original)] = "ValueError: refusing upload outside the local output root"
+                self._pending.discard(candidate)
+            elif ".partial" not in path.name:
+                selected.add(path)
+        for path in sorted(selected):
             relative = path.relative_to(self.local)
+            folder, upload_started = None, False
             try:
+                if not path.is_file():
+                    raise FileNotFoundError(f"Local output is not a regular file: {relative}")
                 folder = self._folder(relative.parent, create=True)
-                if folder not in listings:
-                    listings[folder] = children(self.api, folder)
-                same = [item for item in listings[folder] if item["name"] == relative.name]
+                if folder in deferred_folders:
+                    raise OSError("Folder upload deferred after an earlier failure; retry on the next sync")
+                same = [item for item in self.inventory.children(folder) if item["name"] == relative.name]
                 if any(item.get("md5Checksum") == self._digest(path) for item in same):
                     kept += 1
+                    self._pending.discard(path)
                     continue
-                self._upload(path, relative.name, folder, _newest(same)["id"] if same else None)
+                upload_started = True
+                response = self._upload(path, relative.name, folder, _newest(same)["id"] if same else None)
+                self.inventory.remember(folder, response)
                 uploaded += 1
+                self._pending.discard(path)
             except Exception as error:  # noqa: BLE001 - a Drive problem must not stop a run
                 failed[relative.as_posix()] = f"{type(error).__name__}: {str(error)[:160]}"
+                self._pending.add(path)
+                # An upload may have reached Drive before its response failed.
+                # Reconcile by name/MD5 on the next call rather than create a duplicate.
+                if upload_started and folder is not None:
+                    self.inventory.invalidate(folder)
+                    deferred_folders.add(folder)
         return {"uploaded": uploaded, "kept": kept, "failed": failed}
 
     def confirm(self, *, rounds=3):
         """End of a run: True only when a full pass finds every local MD5 on the server (rule 5)."""
+        if rounds < 1:
+            raise ValueError("Confirmation requires at least one round")
         report = None
         for number in range(1, rounds + 1):
+            # Fresh inventory once per directory/page, then authoritative upload
+            # response MD5s may repair missing/changed files without a second read.
+            for folder in {self.folder_id, *self._folders.values()}:
+                self.inventory.invalidate(folder)
+            self._folders.clear()
             report = self.sync()
             print(f"Drive check {number}: {report['kept']} confirmed by server MD5, {report['uploaded']} uploaded, "
                   f"{len(report['failed'])} failed")
-            if not report["uploaded"] and not report["failed"]:
+            if not report["failed"]:
                 return True
+            if number < rounds:
+                time.sleep(min(30, 2 ** number))
         if report["failed"]:
             print(f"Not on Drive yet, originals are in {self.local}. Download them before closing this session:")
             print("from google.colab import files")
@@ -236,16 +366,19 @@ class DriveRun:
 
     def has(self, relative):
         """Does a file exist in the run folder, by the server's listing?"""
+        self.inventory.reset_errors()
         relative = Path(relative)
         folder = self._folder(relative.parent, create=False)
-        return folder is not None and bool(children(self.api, folder, relative.name))
+        return folder is not None and any(item["name"] == relative.name for item in self.inventory.children(folder))
 
     def fetch(self, relative):
         """Local path of a run file; downloaded by ID and checked by MD5 unless already here."""
+        self.inventory.reset_errors()
         relative = Path(relative)
         local = self.local / relative
         folder = self._folder(relative.parent, create=False)
-        found = [] if folder is None else [i for i in children(self.api, folder, relative.name) if i.get("md5Checksum")]
+        found = [] if folder is None else [i for i in self.inventory.children(folder)
+                                          if i["name"] == relative.name and i.get("md5Checksum")]
         if not found:
             raise FileNotFoundError(f"{relative.as_posix()} is not in this run folder on Drive")
         item = _newest(found)
@@ -273,7 +406,7 @@ class DriveRun:
         folder = self._folder(relative_dir, create=False)
         if folder is None:
             return 0
-        names = sorted({item["name"] for item in children(self.api, folder) if item["mimeType"] != FOLDER})
+        names = sorted({item["name"] for item in self.inventory.children(folder) if item["mimeType"] != FOLDER})
         for name in names:
             self.fetch(Path(relative_dir) / name)
         return len(names)
@@ -283,11 +416,10 @@ class DriveRun:
 
         Checks the permission, then does a real create, update, listing, download and
         removal in a temporary subfolder. Raises on any failure. Returns
-        ``{"account", "free_gib"}``; ``free_gib`` is None for an account without a limit.
+        ``{"account", "free_gib"}`` for older notebooks. Storage capacity is never
+        queried; ``free_gib`` is always None. TEXT3D does not call this legacy probe.
         """
-        about = self.api.about().get(fields="user(emailAddress),storageQuota(limit,usage)").execute(num_retries=RETRIES)
-        account, quota = about["user"]["emailAddress"], about.get("storageQuota", {})
-        free_gib = (int(quota["limit"]) - int(quota.get("usage", 0))) / 2**30 if quota.get("limit") else None
+        account, free_gib = "authenticated account", None
         rights = self.api.files().get(fileId=self.folder_id, fields="capabilities(canAddChildren)",
                                       supportsAllDrives=True).execute(num_retries=RETRIES).get("capabilities") or {}
         if not rights.get("canAddChildren"):
@@ -298,18 +430,21 @@ class DriveRun:
             folder = self._folder("_preflight", create=True)
             path = workspace / "check.txt"
             path.write_text("preflight write", encoding="utf-8")
-            self._upload(path, path.name, folder, None)
-            created = children(self.api, folder, path.name)
+            response = self._upload(path, path.name, folder, None)
+            self.inventory.remember(folder, response)
+            created = [item for item in self.inventory.children(folder) if item["name"] == path.name]
             if len(created) != 1:
                 raise OSError(f"Expected 1 test file on Drive, the server lists {len(created)}")
             path.write_text("preflight update, another size", encoding="utf-8")
-            self._upload(path, path.name, folder, created[0]["id"])
+            response = self._upload(path, path.name, folder, created[0]["id"])
+            self.inventory.remember(folder, response)
             expected = self._digest(path)
             path.unlink()
             if file_md5(self.fetch("_preflight/check.txt")) != expected:
                 raise OSError("The test file read back from Drive differs")
             self.api.files().update(fileId=folder, body={"trashed": True}, supportsAllDrives=True).execute(num_retries=RETRIES)
             self._folders.pop(("_preflight",), None)
+            self.inventory.forget(self.folder_id, folder)
         finally:
             shutil.rmtree(workspace, ignore_errors=True)
         return {"account": account, "free_gib": free_gib}

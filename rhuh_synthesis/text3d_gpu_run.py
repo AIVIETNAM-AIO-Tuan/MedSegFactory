@@ -382,12 +382,13 @@ def _generate(arm, *, cfg, models, make_unet4, k1, training, output, sources, pu
                         row.update(status="COMPLETE", batch=used, saved=_save_generation(folder, family, out, sampler),
                                    seconds=time.perf_counter()-began)
                         write_json(folder/"generation.json", row)
-                        _publish(publish, [p for p in folder.rglob("*") if p.is_file()])
                         del out
                     except (OSError, ValueError, KeyError, RuntimeError, TypeError, IndexError) as error:
                         row.update(status="FAILED", error=f"{type(error).__name__}: {error}")
                         say(f"{arm}/{alias}/{name}: {row['error']}")
                         _release(unet)
+                # Publish the completed patient/arm group once, including its family record.
+                _publish(publish, [p for p in family_path.parent.rglob("*") if p.is_file()])
                 del sampler, family, pre
                 _release(unet)
             except (OSError, ValueError, KeyError, RuntimeError, TypeError, IndexError) as error:

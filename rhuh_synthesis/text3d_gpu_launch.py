@@ -154,7 +154,7 @@ def launch_colab_main(*, api, dataset_root, bundle_path, run_tag, repo_root=".",
     The API client is created by the notebook after the user authenticates.
     """
     from .cavity_targets import text_config_for
-    from .drive_api import DriveRun
+    from .drive_api import DriveInventory, DriveRun
     from .text3d_gpu_data import load_bundle, load_gpu_config
     from .text3d_gpu_run import run_gpu_main
     from .text3d_probe import load_config, training_sources
@@ -176,14 +176,15 @@ def launch_colab_main(*, api, dataset_root, bundle_path, run_tag, repo_root=".",
     local = Path(local_root) / run_tag
     if local.exists() and any(local.iterdir()):
         raise FileExistsError("This local run already has files. Preserve it and choose a new RUN_TAG.")
+    inventory = DriveInventory(api)
     output_drive = DriveRun.open(
         api, ("RHUH-GBM", "synthesis"), ("EXP-2026-014", "text3d_gpu", run_tag), local,
-        expect_in_base=("EXP-2026-001",), create=True)
-    access = output_drive.preflight()
-    say(f"Drive write/read checked; free GiB: {access['free_gib']}")
+        expect_in_base=("EXP-2026-001",), create=True, inventory=inventory)
+    local.mkdir(parents=True, exist_ok=True)
+    say("Drive folder selected; shared metadata inventory, no capacity check or test-upload probe")
     k1_drive = DriveRun.open(
         api, ("RHUH-GBM", "synthesis"), ("EXP-2026-010", "train", cfg["model"]["k1_tag"]),
-        Path(local_root) / "K1_read_only", expect_in_base=("EXP-2026-001",))
+        Path(local_root) / "K1_read_only", expect_in_base=("EXP-2026-001",), inventory=inventory)
     record = check_k1(json.loads(k1_drive.fetch("record.json").read_text(encoding="utf-8")), cfg,
                       bundle.metadata, dataset_root=dataset, repo_root=repo)
     k1_path = k1_drive.fetch(record["weights"]["file"])
@@ -193,8 +194,8 @@ def launch_colab_main(*, api, dataset_root, bundle_path, run_tag, repo_root=".",
     e10 = json.loads((repo / "configs/experiments/EXP-2026-010.json").read_text(encoding="utf-8"))
     cfg["text_config"] = text_config_for(e1["text"], e10["text_class_names"])
 
-    def publish(_paths=None):
-        result = output_drive.sync()
+    def publish(paths=None):
+        result = output_drive.sync(paths=paths)
         say(f"Drive: {result['uploaded']} uploaded, {result['kept']} kept, {len(result['failed'])} pending")
         return result
 
@@ -218,5 +219,7 @@ def launch_colab_main(*, api, dataset_root, bundle_path, run_tag, repo_root=".",
         failure = local / "launcher_failure.txt"
         with failure.open("x", encoding="utf-8") as stream:
             stream.write(traceback.format_exc())
+        # One failure group also includes partial logs and startup metadata.
+        # The sibling feature/optimizer cache is outside this output root.
         publish()
         raise
