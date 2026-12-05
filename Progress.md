@@ -1512,3 +1512,19 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   Private4.13MiB bundle285checksPASS and actual loader smokePASS; allsources/points/oldruns unchanged.
 - Tests used CUDA_VISIBLE_DEVICES=-1; no localGPU, modeldownload, realVAE/modeltraining or liveColab execution.
   GPUquality/runtime/VRAM and clinicalendpoint/CI:NOT_RUN. Useropens pinnednotebook, selectsGPU andRunall.
+
+
+## 2026-12-05 - Repair historical K1 hash-convention compatibility
+
+- User's Colab stopped before model loading: K1 source/split/policy verification rejected the unchanged cohort.
+  Reproduced the same ValueError with the original e_series.make_lineage producer. K1 hashes parsed canonical
+  JSON; the private bundle pins original file bytes. The initial launcher fixture incorrectly used one digest
+  for both conventions and missed this compatibility error.
+- Bind original split/policy bytes to the private bundle and frozen config, then compare canonical JSON digests
+  to K1. Enforce exact patient-to-export hash mapping and sorted TRAIN membership, no LUMIERE; retain lineage,
+  initialization-step and binary weight checks. No checkpoint, private ZIP, data, split, target or budget changed.
+- Actually run: 52 focused CPU tests PASS (21.61 s), including original-producer integration, swapped export
+  hashes, changed split/policy/members and unexpected LUMIERE; Ruff PASS. Schema replay with the actual frozen
+  documents and all24 source identities PASS. This was not a download/replay of the actual saved K1 record.
+- No GPU training/model download was run here. New backend/notebook pins supersede the broken launcher;
+  user reruns setup and main on Colab, preserving prior run records and using a fresh tag if files exist.

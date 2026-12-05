@@ -567,3 +567,12 @@ Recipe `text3d-main-gpu-v1` được ghi trước implementation. Phiên Codex k
 Kiểm thử thực chạy: **42 CPU tests PASS (13,69 s)** với CUDA bị tắt, gồm dummy encoder cache đủ 24 ca trên grid 512, sentinel missing, nguồn/ZIP tamper, mock đúng 500 update và 10.000 draws/arm, checkpoints 250/500, thư mục preflight rỗng, parity TF32-off, lệnh thay hướng/mm thực sự đổi SDF, generation PRE-only, raw/composed NIfTI readback và mock launcher/Drive. Ruff PASS; notebook không có output, định nghĩa model/train loop hay metadata loại GPU. ZIP private có 285 kiểm tra nguồn/hash PASS và production loader smoke PASS.
 
 Giới hạn: các tests dùng model giả/CPU, không phải huấn luyện model thật. Local tests dùng torch 2.11 và diffusers 0.27.2; Colab cài đúng package list GPU hiện có của dự án (diffusers 0.40.0, transformers 5.17.0). Live Colab/model download/GPU throughput/VRAM và chất lượng ảnh **chưa được xác minh**. Không có clinical acceptance hoặc prior theo bệnh nhân từ lượt bàn giao code này.
+
+
+## 22. K1 hash compatibility repair ? 05/12/2026
+
+> #commentfromcodex: 2026-12-05 ? **Measured implementation defect; no research recipe change.** Colab stopped before loading/training the model because the new launcher compared K1 canonical-JSON hashes with bundle raw-file hashes. A fixture using the original `e_series.make_lineage` reproduces the same rejection. The previous mock used identical hash conventions and missed it.
+
+The repair first verifies original split/policy bytes against the private bundle and frozen config, then derives canonical JSON hashes from those exact documents for K1. Exact patient-to-export mapping, TRAIN membership, no LUMIERE, lineage digest, step and binary weights remain checked. Do not bypass provenance checks, change the private bundle or rewrite historical K1 records.
+
+Verification: 52 focused CPU tests PASS (21.61 s), including valid original-producer lineage and negative tamper/membership controls; Ruff PASS. Schema replay with the actual frozen split/policy and 24 source identities PASS. The saved K1 record was not available locally; this is producer/schema replay, not a real checkpoint/GPU run. Training, targets, clinical claims and budgets are unchanged.

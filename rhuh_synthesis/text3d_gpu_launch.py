@@ -11,7 +11,6 @@ import os
 import re
 import time
 import traceback
-from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 
@@ -49,7 +48,7 @@ def apply_command_texts(cfg, command_texts=None):
     return configured
 
 
-def check_k1(record, cfg, bundle_metadata=None):
+def check_k1(record, cfg, bundle_metadata=None, *, dataset_root=None, repo_root=None):
     """Bind initialization to K1's saved record, rather than an arbitrary file."""
     from .e_series import sha256_of
 
@@ -60,15 +59,36 @@ def check_k1(record, cfg, bundle_metadata=None):
     if sha256_of(record["lineage"]) != record.get("lineage_sha256"):
         raise ValueError("K1 lineage does not match its recorded digest")
     if bundle_metadata is not None:
+        from .text3d_probe import load_config, training_sources
+
+        if dataset_root is None:
+            raise ValueError("K1 cohort verification requires the frozen dataset_root")
+        root = Path(dataset_root)
+        cohort_cfg = load_config(repo_root)
+        documents = {}
+        for name in ("split", "policy"):
+            path = root / cohort_cfg["dataset"][name]
+            if _sha(path) != bundle_metadata[name + "_sha256"]:
+                raise ValueError(f"Frozen {name} file bytes differ from the private TRAIN bundle")
+            documents[name] = json.loads(path.read_text(encoding="utf-8"))
+        # The bundle pins original bytes; historical K1 pins canonical JSON content.
+        # Derive both from the same verified files, never accept either hash blindly.
+        sources = training_sources(root, cohort_cfg)
+        expected = {path.stem: bundle_metadata["source_exports"][alias]["npz_sha256"]
+                    for alias, path in sources.items()}
         lineage = record["lineage"]
         rhuh = lineage.get("rhuh", {})
-        expected = bundle_metadata["source_exports"]
-        if (rhuh.get("split_sha256") != bundle_metadata["split_sha256"]
-                or rhuh.get("policy_sha256") != bundle_metadata["policy_sha256"]
-                or Counter(rhuh.get("exports", {}).values()) != Counter(v["npz_sha256"] for v in expected.values())
-                or len(lineage.get("members", {}).get("RHUH", [])) != len(expected)
-                or lineage.get("members", {}).get("LUMIERE", [])):
-            raise ValueError("K1 training sources/split/policy differ from the private TRAIN bundle")
+        mismatches = [name for name in ("split", "policy")
+                      if rhuh.get(name + "_sha256") != sha256_of(documents[name])]
+        if rhuh.get("exports") != expected:
+            mismatches.append("patient-to-export hashes")
+        if lineage.get("members", {}).get("RHUH") != sorted(expected):
+            mismatches.append("RHUH membership")
+        if lineage.get("members", {}).get("LUMIERE", []):
+            mismatches.append("unexpected LUMIERE members")
+        if mismatches:
+            raise ValueError("K1 training sources/split/policy differ from the private TRAIN bundle: "
+                             + ", ".join(mismatches))
     for value in (record["weights"]["sha256"], record["start"]["author_checkpoint_sha256"]):
         if not isinstance(value, str) or re.fullmatch(r"[a-fA-F0-9]{64}", value) is None:
             raise ValueError("K1 lacks a valid weight/checkpoint SHA256")
@@ -165,7 +185,7 @@ def launch_colab_main(*, api, dataset_root, bundle_path, run_tag, repo_root=".",
         api, ("RHUH-GBM", "synthesis"), ("EXP-2026-010", "train", cfg["model"]["k1_tag"]),
         Path(local_root) / "K1_read_only", expect_in_base=("EXP-2026-001",))
     record = check_k1(json.loads(k1_drive.fetch("record.json").read_text(encoding="utf-8")), cfg,
-                      bundle.metadata)
+                      bundle.metadata, dataset_root=dataset, repo_root=repo)
     k1_path = k1_drive.fetch(record["weights"]["file"])
     k1 = {"path": k1_path, "sha256": record["weights"]["sha256"],
           "lineage_sha256": record["lineage_sha256"]}
