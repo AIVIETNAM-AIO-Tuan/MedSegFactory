@@ -89,20 +89,64 @@ def run_and_sync(drive_run, python, repo_root, source_run, *, config_path=None, 
     return code
 
 
-def display_summary(output_dir):
+def drive_folder_url(drive_run):
+    """Exact output location; folder IDs avoid same-name/shortcut ambiguity."""
+    from urllib.parse import quote
+
+    folder_id = str(drive_run.folder_id)
+    if not folder_id or any(char in folder_id for char in ("/", "\\", "\0")):
+        raise ValueError("Invalid Drive output folder ID")
+    return "https://drive.google.com/drive/folders/" + quote(folder_id, safe="")
+
+
+def display_summary(output_dir, *, drive_run=None):
     """Show the saved review narrative; no MRI, metric or split logic lives here."""
-    from IPython.display import FileLink, Markdown, display
+    from IPython.display import Markdown, display
 
     root = Path(output_dir).resolve()
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     narrative = root / "REPORT_vi.md"
     if narrative.is_file():
         display(Markdown(narrative.read_text(encoding="utf-8")))
-    for name in ("gallery.html", "summary.csv", "report.json"):
-        path = root / name
-        if path.is_file():
-            display(FileLink(str(path)))
+    if drive_run is not None:
+        display(Markdown("[Mở đúng folder kết quả trên Drive](" + drive_folder_url(drive_run) + ")"))
+    print("Saved reports:", root, flush=True)
+    print("Đọc PNG ngay trong cell xem ca; tải gói HTML/ZIP bằng cell delivery bên dưới.", flush=True)
     return report
+
+
+def export_and_sync(source_run, delivery_run):
+    """Package saved figures into an independent Drive run, without MRI reads."""
+    from .brain_support_delivery import export_review_package
+
+    try:
+        record = export_review_package(source_run, delivery_run.local)
+    except BaseException:
+        try:
+            delivery_run.sync()
+            delivery_run.confirm()
+        except Exception as error:  # noqa: BLE001 - preserve the original packaging failure
+            print("Delivery backup also needs retry: " + str(error), flush=True)
+        raise
+    delivery_run.sync()
+    if not delivery_run.confirm():
+        raise RuntimeError("Delivery lacks server MD5 confirmation; keep runtime and retry sync")
+    print("Exact delivery folder:", drive_folder_url(delivery_run), flush=True)
+    return record
+
+
+def download_delivery(delivery_dir, *, artifact="images.zip"):
+    """Explicit Colab download of the portable ZIP or embedded HTML."""
+    if artifact not in ("images.zip", "gallery_standalone.html"):
+        raise ValueError("Choose images.zip or gallery_standalone.html")
+    from google.colab import files
+
+    root = Path(delivery_dir).resolve()
+    path = root / artifact
+    if not path.is_file():
+        raise FileNotFoundError("Build the portable delivery before downloading")
+    files.download(str(path))
+    return str(path)
 
 
 def case_figure_paths(output_dir, case):

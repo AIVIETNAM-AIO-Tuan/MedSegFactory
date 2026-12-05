@@ -10,6 +10,7 @@ import html
 import importlib.metadata
 import io
 import json
+import os
 import platform
 import subprocess
 import time
@@ -265,7 +266,9 @@ def prepare(dataset_root, output, config, repo, source_mode, nifti_root, native_
     identity = {"version": 1, "config": config, "source_mode": source_mode, "preflight": preflight,
                 "native_root": None if native_root is None else str(Path(native_root).resolve()),
                 "code": _code_identity(repo), "python": platform.python_version(), "packages": versions,
-                "execution": "RESEARCHER_COLAB_CPU_BACKEND", "clinical_promotion": "NOT_EVALUATED"}
+                "execution": ("RESEARCHER_COLAB_CPU_BACKEND" if
+                    any(key in os.environ for key in ("COLAB_RELEASE_TAG", "COLAB_BACKEND_VERSION"))
+                    else "RESEARCHER_AUTHORIZED_LOCAL_CPU_BACKEND"), "clinical_promotion": "NOT_EVALUATED"}
     output.mkdir(parents=True, exist_ok=True)
     target = output / "identity_private.json"
     context_path = output / "notebook_run.json"
