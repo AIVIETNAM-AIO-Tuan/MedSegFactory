@@ -1296,3 +1296,25 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Replayed actual notebook phase cells against a mocked runner:before correction2failed/2passed. Split preflight, support, optional native(defaultFalse) and report into explicit cells; Run-all now processes source support. Display selects the most advanced report snapshot instead of presenting historical preflight zero-completion as the outcome.
 - Final9focused notebook/Drive-mock tests passed0.35s; Ruff passed; all9code cells parse and UTF-8/empty-output/no-GPU-metadata checks pass. Scientific backend stays pinned tob9ac2c5a1ff74bfa8c78c6fa330c3062a913b2d9; roles, geometry, thresholds and existing run identities unchanged. The executed user notebook remains byte-identical with a private evidence copy. No patient-volume processing ran locally.
 - Existing runtime:launch support using current run_drive and RUN_TAG, then report; native only when bound inputs were configured at run creation. No new run is needed merely to advance from preflight to support.
+
+
+## 2026-12-05 - POST support exclusion and PRE envelope review
+
+- Reviewed saved Colab brain_support_roi_r2 notebook outputs:6/6 source cases,12 PNG,167 artifacts MD5-confirmed; native skipped. Extracted only existing notebook PNGs for review; no MRI-volume jobs ran locally.
+- T01POST green ROI uses its own POST IDs1/2/3+10mm. Without trusted fullRC coverage it remains a support/known-pathology-exclusion proxy, not a validated healthy/stable tissue mask. Surgical-region contamination and PRE-envelope coverage are separate unresolved issues; no threshold was changed or mask expanded.
+- PRE/POST panels currently select centres independently; T01 centres differ. Matching physical planes and3D independent positiveRC/rET coverage are needed before quantifying outside-PRE-envelope loss or displacement. Proposed checks recorded beside the affected plan passage with dated commentfromcodex markers; not implemented, no new numeric cavity/motion finding or generator promotion.
+
+
+## 2026-12-05 - Display slice correspondence audit
+
+- Reviewed renderer, export producer and loader:within each PNG the MRI/label/ROI share canonical orientation and exactslice indices. Four focused phantom/display checks passed1.86s under flips, axis permutations and anisotropic grids. No new patient-volume jobs ran.
+- PRE and POST choose separate centres; T01POST has no IDs1/3 core and uses whole-support centre. DisplayedPRE/POST planes therefore differ. Row3 untinted exclusion includes3D10mm dilation, not original cavity segmentation; neighbouring-slice labels can affect that exclusion.
+- Visual comparisons require matching physical planes and separate original-label/exclusion contours before attributing apparent mismatch to missing cavity or tissue shift. Original label anatomical correctness remains unverified by this code audit. Dated plan comment records this qualification; production code/labels/thresholds/run records unchanged.
+
+
+## 2026-12-05 - Matched physical-plane support review implementation
+
+- Researcher approved the display check after clarifying equal planes do not prove tissue correspondence. Added a separate derived-run CLI/config and thin Colab notebook, reading saved source-support MRI/labels/exclusions/FOV only. Explicit orthogonal RAS-mm planes use one PRE centre/extent and fixed -10/0/+10mm levels; each source affine and accepted pull is used once. Export mode rejects reapplying a POST transform.
+- Clean MRI and per-ID original-label views distinguish dashed10mm exclusion from full cavity truth. Missing source FOV is gray, reported per plane and masked during contour generation to prevent artificial pathology boundaries. No landmark extraction, registration fitting, mask editing, displacement estimate or generator promotion.
+- Focused geometry/display/immutable-resume/mocked-Drive suite:49passed4.85s; Ruff passed. Independent fixtures cover anisotropic/oblique/flipped/different grids, planted pulls, same-world label sampling, missing FOV, valid zero tissue, empty core, geometry mismatch and source tampering. Integration testing found a gallery ordering issue on resume; fixed deterministic MRI-before-label ordering. Source records and derived outputs remain byte-identical on resume. Clinical alignment and labels are unverified.
+- Existing support source brain_support_roi_r2 and researcher-executed notebook are preserved. New patient-volume work remains NOT_RUN locally and on Colab until researcher execution; planned6TRAIN cases/12source volumes, no patient primary comparison/CI. New notebook defaults output support_matched_planes_r1 and calls tested Python modules; no fixed GPU or manual code upload. Next:Run all in Colab and inspect matched MRI before label/exclusion views; only then assess whether original-label or anatomical alignment problems persist.
