@@ -1388,3 +1388,28 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   Private verification is under data/qc/text3d_comment_review_20261205_r1. No production code/config/notebook change.
 - Next smallest step: freeze the corrected proposal, implement geometry/compiler fixtures and complete the TRAIN
   target audit; keep long GPU training blocked until parent supervision/representation and sampler preflight pass.
+
+
+## 2026-12-05 - TEXT3D CPU implementation and Colab handoff
+
+- Researcher authorized implementation. Added deterministic restricted text/schema compiler, PRE-only physical
+  q1 translation/SDF family, support-feasible pairs, immutable P0/P1 TRAIN runner, target dependency audit,
+  NIfTI/CSV/PNG/embeddedHTML/ZIP delivery, frozen config, thin CLI and CPU Colab notebook. All code lives on the
+  isolated codex/geometry-signal branch; root receives the clean notebook and dated documentation only.
+- Quantitative text is compiled into the requested SDF condition; canonical CLIP prompts retain A1 semantics.
+  Common source fill/crop/F/U remain matched across commands. No mesh/graph encoder, force/collapse model,
+  target relabelling, codec/loss change or model training added. Exactly5% clipping is inclusive; dilation is
+  computed before frame clipping. No automatic legacy point import or PRE-only prediction claim.
+- Missing TRAIN anchors retain original-region reference statistics and explicit reasons; generated anchor
+  templates contain null coordinates until measured. Target/representation remains blocked, and P2-P5 are
+  explicitly not implemented in this first runnable notebook. No user Boolean or positive geometry row unlocks it.
+- Tests actually run:164 focused synthetic tests passed6.71s, including34existing centroid regressions;
+  Ruff passed after import-order fixes. Phantom integration verifies MRI/mask NIfTI world geometry and mm,
+  source/split tamper checks, subset denominators, requested text condition export, HTML embedded images,
+  ZIP CRC/file hashes, immutable rerun refusal and mock Drive destination/server-confirmation failures.
+  Synthetic figure visually inspected. Tests remain ignored per researcher instruction.
+- No real patient cohort job, live Colab/Drive execution, GPU/weights/VAE/UNet, training, generation, DEV/test
+  or clinical efficacy check ran. Clinical/image-generation primary endpoint/CI:NOT_MEASURED. Existing private
+  source data, curated masks, frozen splits/checkpoints/completed records and Claude's changes preserved.
+- Next:researcher runs the pinned CPU notebook on Colab with all24TRAIN; inspect geometry and target tables,
+  complete standardized TRAIN anchors and resolve the parent target/representation amendment before P2/P3.

@@ -1,5 +1,7 @@
 # EXP-2026-014-A1-TEXT3D-PILOT — Điều khiển vị trí vùng can thiệp bằng text và SDF 3D
 
+> **Trạng thái triển khai 05/12/2026:** Người nghiên cứu đã yêu cầu bắt đầu code. P0/P1 và audit phụ thuộc TRAIN đã được hiện thực; notebook Colab CPU được bàn giao. Các dòng “PLAN ONLY” bên dưới mô tả trạng thái lúc soạn/review ban đầu. P2–P5 vẫn chưa triển khai/chạy vì parent target/representation chưa được giải quyết. Xem §14.
+
 Ngày 05/12/2026. Owner: người nghiên cứu; soạn: Codex; review độc lập: latest_cavity_design_audit, brainshift_range_primary, text3d_plan_skeptic. **PLAN ONLY — chưa sửa code model, chưa train, chưa generate theo kế hoạch này; đã kiểm clipping CPU khi review.** Người nghiên cứu yêu cầu một pilot dùng dải biên độ tham khảo y văn, giữ thiết kế hình thái cavity mới nhất. Việc phê duyệt soạn kế hoạch không tự mở lại các gate lịch sử hay cho phép chạy training dài.
 
 RQ1, phần điều khiển không gian của H2. Đây là một phần xử lý cavity, không phải mô hình brain shift toàn não, mô hình lực hay phương pháp dự đoán kết quả phẫu thuật thật.
@@ -393,3 +395,18 @@ Các bài sau cung cấp số đo/timing, không cung cấp MRI–mask target, g
 2. Chen I., Coffey A.M., Ding S., Dumpuri P., Dawant B.M., Thompson R.C., Miga M.I. *Intraoperative Brain Shift Compensation: Accounting for Dural Septa.* IEEE TBME 58(3):499–508, 2011. DOI 10.1109/TBME.2010.2093896. Table II và discussion về POST ngày 1–2; nhóm POST trùng nguồn trước, không gộp như cohort mới.
 3. Nimsky C., Ganslandt O., Cerny S., Hastreiter P., Greiner G., Fahlbusch R. *Quantification of, visualization of, and compensation for brain shift using intraoperative magnetic resonance imaging.* Neurosurgery 47(5):1070–1079, 2000. DOI 10.1097/00006123-200011000-00008. Chỉ hỗ trợ upper stress scale intraoperative, không phải cavity-anchor prior.
 4. Trantakis C., Tittgemeyer M., Schneider J.P., Lindner D., Winkler D., Strauss G., Meixensberger J. *Investigation of time-dependency of intracranial brain shift and its relation to the extent of tumor removal using intra-operative MRI.* Neurological Research 25(1):9–12, 2003. DOI 10.1179/016164103101200923. Serial intraoperative MRI, n=6; chỉ hỗ trợ mức stress 25 mm.
+
+## 14. Implementation P0/P1 — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — Theo yêu cầu “bắt đầu triển khai kế hoạch”, đã code phần có thể kiểm chứng độc lập với gate target/codec còn đóng. Đây là hiện thực P0/P1, không phải thông báo model đã học hoặc parent gate đã đạt.
+
+- `text3d_scenarios.py`: compiler text/schema hạn chế, xác minh mâu thuẫn, hướng/mm, seed exact/range; canonical CLIP prompts chỉ giữ ngữ nghĩa A1.
+- `text3d_geometry.py`: giữ hình voxel K, q1, dịch RAS, full-template clip, SDF 3D→latent, common F/source/crop/U, kiểm negative support/collision và cặp khả thi. Padded dilation được tính trước frame clipping; đúng 5% được chấp nhận.
+- `text3d_target_audit.py`: kiểm anchor private gắn đúng source hash, coverage toàn ID3/C_ref và xung đột p bị giới hạn K+2 mm. Thiếu anchor vẫn báo số đếm/coverage quanh K gốc; không tự tạo delta_train. Geometry hợp lệ không mở gate training.
+- `text3d_probe.py`/`text3d_figures.py`: chạy frozen accepted TRAIN, P0 trước MRI, lưu từng attempted case/error, NIfTI có affine/mm, latent SDF, CSV, ảnh ba mặt phẳng cùng tọa độ, HTML nhúng ảnh và ZIP. Không đọc POST để dựng condition; official POST label chỉ đọc trong audit TRAIN riêng.
+- Config `EXP-2026-014-A1-TEXT3D-PILOT.json` đóng băng phạm vi P0/P1. Notebook `RHUH_GBM_Colab_text3d_displacement.ipynb` clone commit backend, cài dependency CPU, mount/đồng bộ Drive qua API và xác nhận MD5. Không metadata GPU cố định, không upload mã Python thủ công. Có `COMMAND_TEXT` thật để xuất condition `requested`.
+- Lượt đầu có thể để anchors/reference run là None: geometry vẫn chạy, dependencies được báo; template anchor có centre/uncertainty=null, chưa phải annotation. Chỉ điền từ POST TRAIN theo protocol kỹ sư, lưu private JSON mới và RUN_TAG mới. Không tự dùng điểm legacy hoặc nhãn bác sĩ reference-only.
+- Kiểm thử local trên synthetic fixtures/phantoms: **164 focused tests PASS**, gồm 34 regression centroid hiện có; Ruff PASS sau sắp xếp imports. Kiểm NIfTI readback/affine/mm, HTML nhúng PNG, ZIP CRC/hash, fresh-run refusal, poisoned POST, exact clip boundary và mock Drive wiring. Hình phantom đã xem trực tiếp.
+- **Chưa chạy cohort thật bằng code mới, chưa chạy Colab/live Drive, VAE/UNet, training, inference hoặc DEV/test.** P2–P5 chưa có executable implementation trong notebook này. Parent target/representation amendment và sampler preflight vẫn phải được thực hiện trước neural phases.
+
+Bước kế tiếp: người nghiên cứu chạy notebook CPU đủ24 TRAIN trên Colab, gửi lại report/CSV; hoàn thiện anchor/target audit và quyết định amendment target/representation dựa trên bằng chứng. Không ghép delta ngẫu nhiên vào POST target không đổi để mở training.

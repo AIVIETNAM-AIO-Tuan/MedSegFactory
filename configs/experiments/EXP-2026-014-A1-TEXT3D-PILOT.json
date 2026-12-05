@@ -1,0 +1,21 @@
+{
+  "experiment": "EXP-2026-014-A1-TEXT3D-PILOT",
+  "version": "text3d-cpu-v1",
+  "status": "frozen_P0_P1_researcher_approved_2026-12-05",
+  "implementation_scope": ["P0", "P1", "TRAIN_target_dependency_audit"],
+  "neural_phases": "BLOCKED_PARENT_TARGET_AND_REPRESENTATION",
+  "dataset": {
+    "split": "split/split.json",
+    "policy": "registration_policy/acceptance_policy_v1.json",
+    "export": "export_v1/train",
+    "expected_train": 24,
+    "split_sha256": "1230d9c12ca69de2f4bd12906f621e1cfb1a20ca36518dec134800c063f21c96",
+    "policy_sha256": "bbcbf543f0938758e99a7fac95bf9c5710de7acca0622a47ab418207f7b8d301"
+  },
+  "scenarios": {"magnitudes_mm": [3, 6, 10], "ret_flag": 0, "geometry_seed": 20261205, "image_noise_seed": 11},
+  "geometry": {"fixed_margin_mm": 5.0, "ramp_mm": 10.0, "sdf_clip_mm": 10.0, "max_clip_fraction": 0.05, "halo_slices": 2, "min_coverage": 0.95, "c_ref_threshold": 0.5},
+  "representation": {"crop_mm": 192, "out_px": 512, "cell": 8},
+  "source": {"level_f": 0.5},
+  "export": {"geometry_nifti_ids": ["zero", "Sm10", "Sp10"], "save_latent_sdf": true},
+  "parent_state": {"target_amendment": "NOT_APPROVED", "representation": "STOP_RECORDED_2026-12-04", "full_sampler": "NOT_RUN"}
+}
