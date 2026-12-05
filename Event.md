@@ -2008,3 +2008,25 @@ after run r1.
   usernotebook changed. No GPU, neural generation, DEV/test or external data upload. Clinical endpoint/CI:NOT_RUN.
 - Next: resolve approved parent target/representation amendment and T16anchor before fixed T16/T15 P2
   preflight; do not change thresholds or substitute five negativecases automatically. Plan§16 records findings.
+
+
+## 2026-12-05 - Correct P1 old-reference interpretation after researcher challenge
+
+- Researcher correctly noted that the PRE-bounded old C_ref is itself part of the problem being repaired.
+  Corrected plan interpretation:100%old-reference containment under translated R is a diagnostic of the
+  old supervision contract, not scaffold validity, full-cavity coverage, or permission to force points back.
+- Withdraw the blanket 'only5/24ready' interpretation. The frozen run actually shows5/24matching its old
+  compatibility checks(5/18usablepoints); allfiveareID3negative.13/18haveoneormoreold-referencevoxels outside
+  shiftedR. These counts do not establish which geometry/reference is correct or disprove the new approach.
+- Historical p is explicitly rule-derived, restricted to PREcore+2mm and other support/label filters;
+  its thresholded subset is not validated fullRCtruth. Baseline100%containment is largely construction.
+- Existing measured records/points/thresholds remain unchanged. New presentation adds visible oldC_ref,
+  original/shiftedR and missedvoxels on exact common-world POST planes. No model, supervision or data-role change.
+- Next:repair the cavity supervision contract rather than steer geometry toward the oldp. Any new training
+  target/recipe needs an amendment; removing the oldcheck alone does not validate a new target. Plan§17recordscorrection.
+
+- Added private overlay evidence for all24TRAIN:38embeddedPNG in gallery_with_detail_standalone.html,
+  including actual missed-voxel planes and nearest-pixel T12detail; C_ref remains oldp>=0.5, with distinct
+  R0/Rdelta/missed/ID3layers. Renderer checked150full3Dcounts and163hashes;14T12/T13NIfTI exports preserve
+  exact arrays/affine/mm. Root directly viewed6namedPNG, including zero-miss and NAcontrols. These checks
+  establish display/source integrity only; they do not validate C_ref as fullcavitytruth or scaffold correctness.

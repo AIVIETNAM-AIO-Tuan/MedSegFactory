@@ -1,6 +1,6 @@
 # EXP-2026-014-A1-TEXT3D-PILOT — Điều khiển vị trí vùng can thiệp bằng text và SDF 3D
 
-> **Trạng thái 05/12/2026:** P0/P1 CPU audit đã hoàn tất trên24/24 TRAIN;18anchor usable,5/24target geometry đáp ứng đồng thời tiêu chí hiện tại. P1 audit_complete=True nhưng data_ready=False; P2–P5 chưa chạy. Xem§16 cho số đo và giới hạn; các mục lịch sử bên dưới giữ nguyên.
+> **Trạng thái 05/12/2026:** Đã audit 24/24 TRAIN. Các số đếm tương thích với C_ref cũ không đánh giá độ đúng scaffold và không tự mở training. Rút cách hiểu “chỉ5/24ca sẵn sàng”; C_ref cũ bị giới hạnPRE chính là phần cần sửa. Xem§16–17; P2–P5 chưa chạy.
 
 Ngày 05/12/2026. Owner: người nghiên cứu; soạn: Codex; review độc lập: latest_cavity_design_audit, brainshift_range_primary, text3d_plan_skeptic. **PLAN ONLY — chưa sửa code model, chưa train, chưa generate theo kế hoạch này; đã kiểm clipping CPU khi review.** Người nghiên cứu yêu cầu một pilot dùng dải biên độ tham khảo y văn, giữ thiết kế hình thái cavity mới nhất. Việc phê duyệt soạn kế hoạch không tự mở lại các gate lịch sử hay cho phép chạy training dài.
 
@@ -190,6 +190,9 @@ Khởi tạo từ đúng K1_r1 step 1000 đã có ontology của pipeline cavity
 1. Đặt một điểm đại diện POST theo cùng protocol ba mặt phẳng; ghi nguồn `engineer_approximate`, độ bất định và repeat placement trên một subset. Không gọi nó là centroid thể tích nếu không có mask đầy đủ.
 2. delta_train = điểm POST đã khai báo − tâm K. Dữ liệu POST chỉ được đọc ở bước dựng supervision TRAIN, không nằm trong cache/inference condition của bệnh nhân mới.
 3. q_train=1. R_delta phải qua kiểm tương thích của target theo parent: full denominator của ID3, weak reference và source support. Không xóa loss ở phần target bị bỏ sót để che mâu thuẫn. Không dùng C_ref bị cắt theo PRE để tự xác nhận full cavity.
+
+> #commentfromcodex: 2026-12-05 — **CORRECTION sau phản biện của người nghiên cứu: C_ref cũ là một phần vấn đề cần sửa.** p bị giới hạn theo PRE nên containment100% sau dịch không được dùng làm chuẩn đúng/sai giải phẫu của scaffold, không được chỉnh anchor/R để ép bao p. Tiêu chí này chỉ đo việc condition mới còn khớp target yếu cũ hay không. Trước kia C_ref nằm trongK+2 và được kiểm trongK+5 là invariant nguồn/lưới; đem invariant đó áp choRđãdịch không tạo ra chuẩn cavity độc lập. Giữ nguyên số đo của run đã khóa, nhưng rút cách diễn giải “chỉ5/24ca sẵn sàng” hoặc dùng nó để bác bỏ hướng dịch. Thiết kế mới phải xử lý/thay supervision bị giới hạn PRE; việc bỏ một check không tự làm nhãn cũ đúng. Chưa có bằng chứng đủ để coi C_ref là full cavityGT.
+
 4. Nếu không có điều kiện khớp hoặc target/codec không đạt, ca giữ nguyên trong bảng attempted với lý do. Không tự loại nó khỏi cohort train A1 để tuyên bố thành công. Một diagnostic subset chỉ có thể là một amendment được phê duyệt riêng và không đại diện toàn cohort.
 
 **Audit bắt buộc trước P3, trên đủ 24 TRAIN:** với delta_train có provenance hợp lệ, đo clipping, coverage toàn bộ ID3/C_ref bởi R_delta, phần R_delta ngoài vùng tìm p cũ, p-positive/support từng vùng và coverage bởi F riêng. ID3 rỗng ghi NA cho coverage; C_ref rỗng theo luật parent là target chưa đủ. Ca chưa có điểm POST chuẩn hóa ghi `MISSING_TRAIN_ANCHOR`, không suy điểm từ p bị giới hạn bởi PRE. Hiện chỉ có điểm kỹ sư xấp xỉ T03/T12 của pilot trước, chưa đủ delta_train cho 24 ca.
@@ -439,13 +442,16 @@ Bước kế tiếp: người nghiên cứu chạy notebook CPU đủ24 TRAIN tr
 | Frozen weak p | 24/24 khớp array hashes của r2 audit và CREF identity; fingerprint/alias khớp; không tái tạo p |
 | Engineer anchors | 18/24 usable; 5UNCERTAIN(T03,T07,T08,T09,T24); 1REQUIRES_ANCHOR_REVIEW(T16) |
 | Repeat6 | T03/T08 đềuUNCERTAIN; T10=3.162mm,T12=1.732mm,T15=3.317mm; T16=8.246mm vượt6mm, giữNA |
-| Target geometry đáp ứng đồng thời quy tắc hiện tại | 5/24: T05,T11,T18,T20,T22; cả5 không có ID3/rET thật |
+| Qua các kiểm tra hợp đồng target yếu cũ | 5/24: T05,T11,T18,T20,T22; cả5 không có ID3/rET thật |
 | Weak C_ref không nằm hết trong R đã dịch | 13/18 ca có anchor usable (13/24 attempted); flags không loại trừ nhau |
 | rET | 7ca ID3dương: 3NA(T08,T09,T16); trong4ca đo được, T02/T12/T19 giữ100%, T13=0/763voxels |
 | F/U đã lưu | T13 có1881voxelR ngoàiF; 18/18 R đo được đều trongU. Không nới F/U |
 | Clipping template | 18/18 đo được đều≤5%; giữ5% như cũ |
 | Old search diagnostic | 16/18 có phần template mới ngoài PREcore+2mm chỉ có supervision cavity bằng0; đây là warning, không phải cavity GT |
 | Verification | 174focused/regression tests PASS20.94s; RuffPASS. Independent direct-voxel/physical-ball verifier4058checks PASS22.93s, zero mismatch; private delivery137checks PASS |
+
+> #commentfromcodex: 2026-12-05 — **CORRECTION sau phản biện của người nghiên cứu: C_ref cũ là một phần vấn đề cần sửa.** p bị giới hạn theo PRE nên containment100% sau dịch không được dùng làm chuẩn đúng/sai giải phẫu của scaffold, không được chỉnh anchor/R để ép bao p. Tiêu chí này chỉ đo việc condition mới còn khớp target yếu cũ hay không. Trước kia C_ref nằm trongK+2 và được kiểm trongK+5 là invariant nguồn/lưới; đem invariant đó áp choRđãdịch không tạo ra chuẩn cavity độc lập. Giữ nguyên số đo của run đã khóa, nhưng rút cách diễn giải “chỉ5/24ca sẵn sàng” hoặc dùng nó để bác bỏ hướng dịch. Thiết kế mới phải xử lý/thay supervision bị giới hạn PRE; việc bỏ một check không tự làm nhãn cũ đúng. Chưa có bằng chứng đủ để coi C_ref là full cavityGT.
+
 
 > #commentfromcodex: 2026-12-05 — **Interpretation and limitation.** Coverage là tỷ lệ voxel reference nằm trong R, không phải Dice/độ đúng cavity. Ngưỡng100%C_ref rất nghiêm: T12 còn217/220(98.64%), chỉ thiếu3voxel; ID3 vẫn296/296. Vì vậy 5/24 không có nghĩa19ảnh kém hoặc19nhãn thật sai. Điểm là đại diện resectionbed do kỹ sư đọc, uncertainty4–6mm không phải CI; có thể khác centroid thể tích. Các độ dời là khoảng cách PRE-core centroid→điểm POST đại diện, chưa phải tissue correspondence, trường brain shift hoặc prior PRE-only. Không điều chỉnh điểm theo coverage đã chấm.
 
@@ -462,3 +468,17 @@ python -m scripts.text3d_p1_audit --run-cpu-path <saved_cpu_run> --dataset-root 
 ```
 
 Code và CLI ở nhánh `codex/geometry-signal`; mọi logic audit nằm trong `.py`. Không cần chạy lại sweep19conditions để hoàn tất target audit. Local tests vẫn ignore theo yêu cầu của người nghiên cứu; archive+JUnit+hashes lưu private dưới `data/_runtime/text3d_p1_*20261205*`.
+
+
+## 17. Sửa cách diễn giải: C_ref cũ không phải chuẩn để chấm scaffold — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — **Sửa nhận định khoa học; không đổi run hoặc phê duyệt training mới.** Người nghiên cứu chỉ ra rằng giới hạn vị trí của C_ref cũ chính là vấn đề cần sửa. Phản biện này đúng: không dùng một reference bị cắt quanh PRE để buộc phương pháp sửa phải quay về reference đó. Rút cách diễn giải “chỉ 5/24 ca sẵn sàng”. Con số đã đo có nghĩa **5/24 ca qua các kiểm tra hợp đồng target yếu cũ (5/18 ca có điểm dùng được)**; nó chưa đánh giá độ đúng scaffold, nhãn cavity hoặc khả năng học của mô hình. Tên field trong JSON cũ được giữ để tái lập, nhưng báo cáo phải giải thích đúng nghĩa.
+
+- **Phân biệt hai đối tượng.** `C_ref_old = (p_old >= 0.5)` là tham chiếu yếu cũ, được giữ nguyên trong P1. `R0` là lõi u PRE nới 5 mm và giao support PRE; `R_delta` là vùng can thiệp theo template PRE đã dịch, nới 5 mm và giao support. P1 chưa tạo hoặc dịch C_ref mới. R không phải nhãn cavity đầy đủ.
+- **Vì sao reference cũ có thể thiếu.** Code lịch sử `cavity_targets.py` ghi rõ `rule_derived`, không phải ground truth. Nó chỉ chấm trong lõi PRE (IDs 1/3) nới 2 mm, giao các vùng hợp lệ và nhãn POST bằng 0; ngoài đó p bằng 0. Điểm T1/T2 chưa được hiệu chuẩn thành xác suất cavity. Phần khoang thật ngoài vùng tìm kiếm không thể xuất hiện trong p.
+- **Giới hạn của số đo.** 13/18 ca có ít nhất một voxel C_ref cũ nằm ngoài R đã dịch. Đây là **không đạt phép bao trọn theo hợp đồng cũ**, chưa chứng minh hình học sai, mô hình không thể học hoặc bên nào đúng. Mask stream còn có miền U; R là điều kiện vùng can thiệp. T12 thiếu 3 voxel và T13 thiếu 1.962 voxel cần được trình bày riêng về mức độ.
+- **Tránh vòng lặp.** R0 chứa toàn bộ C_ref cũ ở 24/24 ca phần lớn do cách dựng reference. Kết quả đó không chứng minh R0 mô tả khoang mổ tốt hơn. Không chỉnh điểm hoặc hình học để tăng overlap với p cũ; dùng p cũ làm đối chứng để quan sát bias và sửa supervision.
+- **Đánh giá đúng mục tiêu.** Tách việc hình học thực hiện đúng lệnh; vùng can thiệp khả thi từ PRE; đối chiếu vùng mổ độc lập trên POST TRAIN có ghi bất định; nhãn rET thật đã QC; và sự tương ứng MRI–mask sau sinh. Chưa có reference độc lập đáng tin cho toàn cavity thì ghi “chưa xác minh”, không thay bằng C_ref cũ để tuyên bố đạt/trượt lâm sàng.
+- **Bước tiếp.** Sửa hợp đồng supervision cavity theo mục tiêu mới và kiểm tra representation tương ứng. Không buộc R mới chứa 100% p cũ để được nghiên cứu tiếp. Đồng thời, bỏ một check không tự làm target cũ hoặc scaffold mới đúng; thay target/loss/recipe cần amendment trước run mới. P2 chưa chạy, không xóa hoặc đổi số của run cũ.
+
+Ảnh bổ sung ở `data/RHUH-GBM/qc/text3d_p1_overlays_20261205_r1/`: POST thật sạch, C_ref cũ riêng, R0/R_delta và các voxel C_ref cũ bị rơi trên cùng tọa độ. Có lát đi qua voxel bị rơi để thấy được ba voxel của T12. Ảnh minh họa phép đo đã khóa; không tạo ground truth hoặc chỉnh lại điểm. Gallery chỉ hiển thị điểm trước đây thiếu bằng chứng trực quan cho nhận định containment.
