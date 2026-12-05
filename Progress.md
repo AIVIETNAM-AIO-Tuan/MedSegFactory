@@ -1413,3 +1413,5 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   source data, curated masks, frozen splits/checkpoints/completed records and Claude's changes preserved.
 - Next:researcher runs the pinned CPU notebook on Colab with all24TRAIN; inspect geometry and target tables,
   complete standardized TRAIN anchors and resolve the parent target/representation amendment before P2/P3.
+
+- Colab handoff pinned backend `810890c17eff66a10dfc6ef91dca924306770aaa`; notebook has7clean cells, explicit command_text wiring, no GPU metadata, and invalidates cached project modules before import. Live Colab/Drive remains NOT_RUN.
