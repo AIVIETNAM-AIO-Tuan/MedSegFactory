@@ -544,3 +544,26 @@ Giữ preflight nhỏ theo§5.4: hai TRAIN diagnostic đã chọn, H11/H12 từ 
 Đọc MRI sạch trước, rồi overlay mask: ảnh có appearance hậu phẫu hợp lý, giữ nhận dạng/anatomy ngoài vùng được phép, có tính liên tục 3D và MRI–mask tương ứng; xem thay lệnh có đổi đúng vùng cần đổi không. Độ giống outcome POST thật của cùng bệnh nhân không phải mục tiêu chính; một outcome là một ví dụ trong nhiều kịch bản có thể sinh. Điểm tái tạo paired nếu báo phải để riêng, không dùng nó phủ quyết một kịch bản khác đã khai báo.
 
 C_ref cũ vẫn là reference yếu cần sửa theo§17, không là chuẩn ép geometry hoặc xác nhận full cavity đúng. Chính sách text này không âm thầm đổi target/loss/codec: recipe supervision của lượt neural phải được ghi tường minh cùng run. Không dùng prior PRE-only còn thiếu để hoãn phép thử điều khiển theo lệnh. Notebook GPU chỉ điều phối gọi hàm Python; người nghiên cứu tự chọn accelerator. Chưa có run neural P2 được thực hiện trong lượt chốt text này.
+
+
+## 20. Main GPU run thay cho overfit riêng — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — **Yêu cầu mới của người nghiên cứu thay bước overfit 100 update riêng:** dựng notebook để người nghiên cứu chạy Colab GPU, đi thẳng vào lượt train/generate chính. Dùng ngân sách main đã có: H11/H12 mỗi arm 500 update trên cùng 24 TRAIN và cùng draws, checkpoint 250/500, rồi sinh MRI/mask 3D. Kiểm finite/shape/gradient/parity tích hợp lúc khởi động không cập nhật optimizer; không phải một thí nghiệm overfit hoặc gate C_ref mới. Không tự chạy GPU local.
+
+- Giữ 24 accepted TRAIN và split/policy. Dùng 19 điểm primary đã khóa trước coverage làm điều kiện TRAIN yếu, gồm T16 với ghi rõ bất đồng 8,246 mm. Không tuyên bố T16 đã được xác nhận. Năm ca chưa có điểm vẫn tham gia cả hai arm với kênh SDF bằng 0 làm sentinel thiếu điều kiện, khác SDF của delta 0. Không bịa độ dịch hoặc loại cả ca.
+- MRI POST thật là target appearance. Mask teacher K1 từ p yếu được giữ làm **baseline thăm dò**, chưa phải full cavity GT và chưa sửa bias của teacher. Không dùng containment 100% để ép R hoặc từ chối bệnh nhân. Mask kém chưa tách được lỗi condition khỏi lỗi teacher. Không âm thầm thêm nhãn hoặc đổi loss để giả vờ đã sửa target.
+- SDF TRAIN dùng điểm và crop PRE riêng; báo phần support/crop bị mất, không chỉnh geometry theo p để ép khớp. Cả hai arm học cùng target/crop. Điểm POST chỉ phục vụ TRAIN, không trở thành predictor PRE-only.
+- Sinh trực tiếp trên T16/T15, seed 11, q1: `zero` và `requested`. Ô `COMMAND_TEXTS` trong notebook là lệnh thật, compiler đọc hướng/mm/rET trước khi load model. Mặc định +10S, T16 có rET và T15 không rET; user có thể khai báo lệnh khác trong 0–10 mm. Zero/requested cùng flag, source, F/crop/full-z và noise. Family PRE chứa ladder 3/6/10 mm cộng requested trước khi sinh; không dùng POST query để chọn lệnh. Lệnh vượt support được ghi riêng, không loại bệnh nhân.
+- Cùng K1 đã lưu; H12 thêm cột SDF zero-init rồi học 500 update. VAE/CLIP frozen; DDIM t501, rho .9 theo recipe hiện có. Không thêm graph/VLM/prior/loss mới hoặc tự fallback981 theo ảnh xấu. Hai arm lấy mẫu giống nhau; báo hash draws/exposure và batch inference thực dùng.
+- Lưu compact weights 250/500 lên Drive, full optimizer/resume state và feature cache chỉ local. Output có MRI/mask NIfTI với affine, ảnh sạch/overlay, gallery nhúng và provenance. User tự chọn GPU, không đóng metadata G4/A100.
+- Mọi logic ở Python. Notebook chỉ clone commit, cài môi trường, mount/auth Drive, nạp private bundle và gọi hàm. ZIP riêng khoảng 4,13 MiB gồm điểm/p đã có, không có MRI/weights/Python và không được đưa lên Git. Đọc từ Drive nếu đã có; nếu chưa, user chọn ZIP một lần trong Colab.
+
+Recipe `text3d-main-gpu-v1` được ghi trước implementation. Phiên Codex không có kết nối trực tiếp với Colab; user bấm Run all. Chuẩn bị notebook chưa phải kết quả train/generate.
+
+## 21. GPU notebook implementation handoff — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — **Đã hiện thực, chưa chạy GPU.** `text3d_gpu_data.py` xây cache TRAIN có provenance; `text3d_gpu_run.py` chạy 500 update/arm và sampler thật; `text3d_gpu_launch.py` load model, K1 và đồng bộ Drive. Notebook `RHUH_GBM_Colab_text3d_gpu.ipynb` chỉ điều phối, có lệnh text thật và tự đọc ZIP từ Drive hoặc chọn file private. Không thay notebook cũ đã có kết quả.
+
+Kiểm thử thực chạy: **42 CPU tests PASS (13,69 s)** với CUDA bị tắt, gồm dummy encoder cache đủ 24 ca trên grid 512, sentinel missing, nguồn/ZIP tamper, mock đúng 500 update và 10.000 draws/arm, checkpoints 250/500, thư mục preflight rỗng, parity TF32-off, lệnh thay hướng/mm thực sự đổi SDF, generation PRE-only, raw/composed NIfTI readback và mock launcher/Drive. Ruff PASS; notebook không có output, định nghĩa model/train loop hay metadata loại GPU. ZIP private có 285 kiểm tra nguồn/hash PASS và production loader smoke PASS.
+
+Giới hạn: các tests dùng model giả/CPU, không phải huấn luyện model thật. Local tests dùng torch 2.11 và diffusers 0.27.2; Colab cài đúng package list GPU hiện có của dự án (diffusers 0.40.0, transformers 5.17.0). Live Colab/model download/GPU throughput/VRAM và chất lượng ảnh **chưa được xác minh**. Không có clinical acceptance hoặc prior theo bệnh nhân từ lượt bàn giao code này.

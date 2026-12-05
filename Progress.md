@@ -1493,3 +1493,22 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   Existing run_d2 is not a matched translation runner. Record supervision recipe explicitly, no forced oldC_ref fit.
 - Added plan19 and a private concrete command bundle using the tested compiler. No neural run, model edit,
   new target/loss/codec or clinical realism finding. User retains Colab accelerator choice.
+
+
+## 2026-12-05 - Main TEXT3D GPU notebook prepared
+
+- Researcher requests direct main GPU train/generate, no separate100-updateoverfit; confirms user runs Colab.
+  Implemented data/cache, matched500-step H11/H12 runner, model/Drive launcher and clean7cell GPU notebook.
+- All24TRAIN retained;19frozenprimarypoints including explicitlyprovisionalT16 condition TRAIN,5zero-channel
+  missing sentinels. RealPOST supervises appearance; unchanged legacyweakp maskteacher remains a baseline
+  limitation, not fullRCtruth or a containment gate. No newmodelblock/loss/prior or patient exclusions.
+- Actual COMMAND_TEXTS compile to requestedSDF before neural execution; canonicalCLIP semantics retaincavity/rET.
+  Default generation zero/+10S on T16/T15, fullZ, seed11, rho.9. Samefamily/source/noise; source loader readsPREonly.
+- Progress prints every10updates, checkpoints250/500; compactweights and outputs published viaDriveMD5,
+  fulloptimizer state/cache local-only. Fresh run tags preserve oldrecords. No fixedGPUmetadata, no codeupload.
+- Validation actually run:42focusedCPUtests PASS13.69s, RuffPASS, notebookAST/nooutput/nofixedGPU checksPASS.
+  Includes full24dummy512grid cache, source/ZIP checks, exact500updates and10000identicaldraws perarm,
+  emptyDrive-preflight integration, TF32-offparity, realcommand wiring, fakegeneration/NIfTI geometry andmocklauncher.
+  Private4.13MiB bundle285checksPASS and actual loader smokePASS; allsources/points/oldruns unchanged.
+- Tests used CUDA_VISIBLE_DEVICES=-1; no localGPU, modeldownload, realVAE/modeltraining or liveColab execution.
+  GPUquality/runtime/VRAM and clinicalendpoint/CI:NOT_RUN. Useropens pinnednotebook, selectsGPU andRunall.
