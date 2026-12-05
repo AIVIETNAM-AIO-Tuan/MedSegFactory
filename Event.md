@@ -2045,3 +2045,18 @@ after run r1.
   hypothetical inference and does not authorize fitting patient geometry to old p. Plan18 records this distinction.
 - Added private INTERPRETATION_vi_r2.md, explicitly superseding the interpretation of the earlier prose while
   preserving original reports/metrics/points. No source, model, threshold, role or training change; no GPU required.
+
+
+## 2026-12-05 - P2 text policy and realism objective
+
+- Researcher directs the next step to neural generation and plausible-realistic counterfactual images, not
+  reproduction of the same patient's observed surgical outcome. Clarified P1 geometry impact vs untested MSF response.
+- TRAIN-pair conditions use that TRAIN patient's observed geometry/semantic supervision with provenance and
+  uncertainty; generated scenarios use declared commands and the existing common0/3/6/10mm engineering ladder,
+  PRE-specific scaffold/support, no query POST-guided choice. The ladder is not a clinical displacement prior/CI.
+- Canonical A1 CLIP text carries cavity/rET semantics; numeric direction/mm goes through existing compiler to
+  RAS/SDF. Hold rET/q/source/F/crop/full-z/noise fixed within a displacement comparison. No VLM/graph/prior detour.
+- P2 remains a bounded matched H11/H12 fit+full sampler preflight on Colab; unchanged zero-init H12 is parity only.
+  Existing run_d2 is not a matched translation runner. Record supervision recipe explicitly, no forced oldC_ref fit.
+- Added plan19 and a private concrete command bundle using the tested compiler. No neural run, model edit,
+  new target/loss/codec or clinical realism finding. User retains Colab accelerator choice.

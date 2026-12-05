@@ -512,3 +512,35 @@ Phân biệt đơn vị của nhận định:
 Bước neural tiếp theo của pilot là kiểm MSF đáp ứng các điều kiện được cung cấp; học prior bệnh nhân không phải điều kiện phải hoàn tất trước phép thử này. Vấn đề supervision/representation được giải quyết theo đúng vai trò của nó, không dùng phép khớp C_ref cũ hoặc độ giống outcome thật để đánh tráo thành đánh giá generalization theo bệnh nhân.
 
 Bản giải thích thay thế cho cách đọc báo cáo cũ: `data/RHUH-GBM/qc/text3d_p1_20261205_r1_delivery/INTERPRETATION_vi_r2.md`. Bản v1 và các record đo được giữ nguyên để truy vết.
+
+
+## 19. P2: dùng text để sinh kịch bản hợp lý, không tái hiện outcome thật — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — **Chỉ đạo mới của người nghiên cứu:** chuyển sang P2 sinh ảnh, tập trung tính chân thực và cách dùng text; không mở nhánh học prior theo bệnh nhân ở bước này. P1 đã kiểm tác động lên hình học/SDF. P2 sẽ kiểm tác động lên MRI và mask qua neural model; không gọi kiểm tra hình học là bằng chứng MSF đã đáp ứng. Mục này làm rõ chính sách text và phạm vi P2 trước khi ghép runner; chưa phải kết quả train/generate.
+
+### 19.1 Hai vai trò dữ liệu, một mục tiêu sinh
+
+| Khi nào | Chọn điều kiện thế nào? | POST được phép dùng thế nào? |
+|---|---|---|
+| Học trên cặp TRAIN thật | Dùng mô tả thực tế và điểm/độ dời đại diện được đo từ chính ca TRAIN, ghi provenance và bất định. Không gán lệnh ngẫu nhiên khác nhau cho cùng target thật rồi kỳ vọng model học vị trí. | Supervision TRAIN cho quan hệ điều kiện–appearance. Không gọi là predictor PRE-only, không coi điểm là chuyển động mô đo được. |
+| Sinh và kiểm điều khiển | Dùng kịch bản người dùng cung cấp. Thử thang chung 0/3/6/10 mm trong các hướng RAS rõ ràng; kiểm hình học từ PRE của ca đó. Không chọn hướng/mức để tăng giống POST thật. | POST của ca query không được dùng để chọn câu lệnh, vector, vùng sửa hoặc seed. Nếu là TRAIN diagnostic, POST có thể xem riêng để hiểu appearance, không dùng làm outcome bắt buộc cho counterfactual. |
+
+Thang 0/3/6/10 mm là liều thử kỹ thuật đã có trong card, tham khảo thang biên độ y văn. Nó không phải khoảng tin cậy, phân phối độ dời thật hoặc lời tiên đoán tự nhiên cho mọi bệnh nhân. Hình dạng/vị trí nền của scaffold vẫn lấy từ PRE riêng của ca. Giới hạn support áp cho từng lệnh, không loại cả bệnh nhân. Trước tiên dùng mức cố định để tách tác động điều kiện khỏi RNG; mode lấy mẫu trong khoảng đã khai báo chỉ dùng sau kiểm tra cơ bản.
+
+### 19.2 Text đi vào model thế nào?
+
+Dùng template factual ngắn như đã duyệt, không VLM/caption dài trong P2:
+
+- CLIP nhận ngữ nghĩa: T1ce hậu phẫu, cavity, và có/không rET. Prompt image và mask dùng đúng template A1 hiện có.
+- Hướng và số mm được compiler chuyển thành vector RAS rồi SDF 3D của scaffold PRE đã dịch. Không yêu cầu CLIP tự hiểu hoặc hiệu chuẩn mm.
+- Ví dụ lệnh `dịch lên trên 6 mm, không rET` cho vector `[0,0,6]`; CLIP nhận `Postoperative contrast-enhanced T1-weighted brain MRI. Resection cavity. Residual enhancing tumor in this volume: absent.`
+- Khi so 0/3/6/10 mm trong một ca, giữ rET flag, q, source/fill, F/crop/full-z và seed giống nhau theo family. Không cùng lúc đổi caption, mức rET và hình thái rồi quy mọi thay đổi cho độ dịch.
+- Chưa dùng mô tả cần anatomy chưa được xác định, như “về phía não thất”; dùng hướng RAS rõ ràng. Số đo TRAIN không tự biến thành prior cho bệnh nhân PRE-only mới.
+
+### 19.3 Lượt neural P2 cần chứng minh gì?
+
+Giữ preflight nhỏ theo§5.4: hai TRAIN diagnostic đã chọn, H11/H12 từ cùng K1, train ngắn ghép cặp trước khi đọc phản ứng SDF, rồi sinh đủ dải z bằng sampler thật trên Colab. Không lấy H12 mới zero-init và chưa học kênh SDF để bác bỏ khả năng điều khiển. Runner cần ghép API hiện có; không gọi `run_d2` cũ nguyên trạng vì nó chỉ overfit H12 và dùng các scenario scale cũ.
+
+Đọc MRI sạch trước, rồi overlay mask: ảnh có appearance hậu phẫu hợp lý, giữ nhận dạng/anatomy ngoài vùng được phép, có tính liên tục 3D và MRI–mask tương ứng; xem thay lệnh có đổi đúng vùng cần đổi không. Độ giống outcome POST thật của cùng bệnh nhân không phải mục tiêu chính; một outcome là một ví dụ trong nhiều kịch bản có thể sinh. Điểm tái tạo paired nếu báo phải để riêng, không dùng nó phủ quyết một kịch bản khác đã khai báo.
+
+C_ref cũ vẫn là reference yếu cần sửa theo§17, không là chuẩn ép geometry hoặc xác nhận full cavity đúng. Chính sách text này không âm thầm đổi target/loss/codec: recipe supervision của lượt neural phải được ghi tường minh cùng run. Không dùng prior PRE-only còn thiếu để hoãn phép thử điều khiển theo lệnh. Notebook GPU chỉ điều phối gọi hàm Python; người nghiên cứu tự chọn accelerator. Chưa có run neural P2 được thực hiện trong lượt chốt text này.
