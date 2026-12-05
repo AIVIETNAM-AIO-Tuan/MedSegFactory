@@ -11,10 +11,12 @@ import copy
 import gc
 import hashlib
 import html
+import inspect
 import json
 import random
 import subprocess
 import time
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -56,6 +58,30 @@ def _seed(seed):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def _enable_training_checkpointing(unet):
+    """Enable the vendored module/value hook or a current native Diffusers API.
+
+    Our_UNet predates ModelMixin's enable= hook. Its nested blocks read their
+    gradient_checkpointing flags directly and invoke torch checkpoint themselves.
+    Select by signature rather than swallowing TypeError from model internals.
+    """
+    if not hasattr(unet, "enable_gradient_checkpointing"):
+        return {"enabled": False, "api": "not_exposed", "modules": 0}
+    setter = getattr(unet, "_set_gradient_checkpointing", None)
+    parameters = inspect.signature(setter).parameters if setter is not None else {}
+    if {"module", "value"}.issubset(parameters):
+        unet.apply(partial(setter, value=True))
+        api = "legacy_module_value"
+    else:
+        unet.enable_gradient_checkpointing()
+        api = "native"
+    flags = [module.gradient_checkpointing for module in unet.modules()
+             if hasattr(module, "gradient_checkpointing")]
+    if not flags or not all(flags):
+        raise RuntimeError("Gradient checkpointing did not enable all checkpoint-capable blocks")
+    return {"enabled": True, "api": api, "modules": len(flags)}
 
 
 def _recipe(cfg):
@@ -164,9 +190,9 @@ def _train_arm(arm, *, cache, cfg, models, make_unet4, k1, output, local, identi
     optimizer = None
     began = time.perf_counter()
     try:
-        if hasattr(unet, "enable_gradient_checkpointing"):
-            unet.enable_gradient_checkpointing()
+        checkpointing = _enable_training_checkpointing(unet)
         startup, eps = _startup_check(unet, cache, models["noise_scheduler"], cfg, spatial)
+        startup["gradient_checkpointing"] = checkpointing
         if reference_epsilon is not None:
             difference = float((eps-reference_epsilon).abs().max())
             scale = float(reference_epsilon.abs().max())

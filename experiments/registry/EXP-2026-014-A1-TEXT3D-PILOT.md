@@ -576,3 +576,12 @@ Giới hạn: các tests dùng model giả/CPU, không phải huấn luyện mod
 The repair first verifies original split/policy bytes against the private bundle and frozen config, then derives canonical JSON hashes from those exact documents for K1. Exact patient-to-export mapping, TRAIN membership, no LUMIERE, lineage digest, step and binary weights remain checked. Do not bypass provenance checks, change the private bundle or rewrite historical K1 records.
 
 Verification: 52 focused CPU tests PASS (21.61 s), including valid original-producer lineage and negative tamper/membership controls; Ruff PASS. Schema replay with the actual frozen split/policy and 24 source identities PASS. The saved K1 record was not available locally; this is producer/schema replay, not a real checkpoint/GPU run. Training, targets, clinical claims and budgets are unchanged.
+
+
+## 23. Vendored UNet checkpoint API compatibility ? 05/12/2026
+
+> #commentfromcodex: 2026-12-05 ? **Measured integration defect; no scientific recipe change.** Modern Diffusers calls `_set_gradient_checkpointing(enable=True, ...)`; the vendored UNet exposes the legacy `(module, value=False)` hook. Earlier fake-model tests on the older local stack did not cover this boundary. The runner now chooses the legacy hook by signature, traverses every nested block, verifies all checkpoint flags and records its mode. Native APIs and unrelated errors retain their original behavior; checkpointing is not disabled to hide the error.
+
+Verification uses a separately installed exact notebook stack: Diffusers 0.40.0 and Transformers 5.17.0. Combined **59 CPU tests PASS (13.64 s)**; Ruff PASS. Actual small random-weight 11/12-channel vendored UNets reproduce the original error before the adapter; afterward each enables 9 flags and backpropagates through 4 JCA processors with 240 finite gradient tensors. Checkpoint on/off loss and maximum gradient differences are both 0 in these fixtures. This supports implementation compatibility, not synthesis quality or a research effect.
+
+The actual Colab Python 3.13/full checkpoint/GPU500-update run remains unverified here. No split, target, private ZIP, weights, architecture, loss or budget was changed; preserve failed records and run under a new tag. API reference: [Diffusers ModelMixin](https://github.com/huggingface/diffusers/blob/main/src/diffusers/models/modeling_utils.py).

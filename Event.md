@@ -2095,3 +2095,21 @@ after run r1.
   documents and all24 source identities PASS. This was not a download/replay of the actual saved K1 record.
 - No GPU training/model download was run here. New backend/notebook pins supersede the broken launcher;
   user reruns setup and main on Colab, preserving prior run records and using a fresh tag if files exist.
+
+
+## 2026-12-05 - Repair vendored UNet checkpoint API compatibility
+
+- User's next Colab failure occurred when modern Diffusers passed enable= to the vendored legacy
+  _set_gradient_checkpointing(module,value=False) hook, before the first training update. Earlier mock-model
+  tests on Diffusers0.27 did not exercise this actual-model API mismatch.
+- Minimal runner adapter selects the legacy hook by signature and applies it to every nested block. Native
+  models retain the native API; unrelated TypeError is not swallowed and incomplete flag activation raises.
+  Startup records the compatibility path and number of enabled modules. No model/loss/target/budget change.
+- Installed a separate ignored exact dependency stack (Diffusers0.40.0, Transformers5.17.0), without changing
+  original environments. CUDA and model/network access disabled during tests. Actual small random-weight
+  vendored H11/H12 UNets reproduce the original TypeError; the adapter enables all9 checkpoint flags.
+  Each exercises4 JCA processors and240 finite gradient tensors; on/off loss and max gradient differences0.
+- Actually run: combined59CPUtests PASS13.64s on the exact notebook Diffusers/Transformers stack, including
+  the real UNets and all previous TEXT3D controls. RuffPASS. Tiny random-weight CPU tests do not verify the
+  full SD-sized checkpoint, ColabPython3.13, GPU VRAM/throughput or the500-update train/generation result.
+- Preserve failed records; updated pinned notebook uses a new run tag. No localGPU or clinical-quality claim.
