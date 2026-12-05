@@ -1,0 +1,19 @@
+{
+  "experiment": "EXP-2026-014-A1-CENTROID-PILOT",
+  "cases": ["T03", "T12"],
+  "source_support_run": "qc/brain_support_roi_local_20261205_r1",
+  "old_weak_reference_run": "synthesis/EXP-2026-014/sdf_preop/cpu_preflight_20261203_r1/d0/cavity_reference",
+  "point_file": "qc/centroid_pilot_20261205_r1_points.json",
+  "margins_mm": [5.0, 8.0, 12.0],
+  "point_tolerance_mm": 2.0,
+  "point_coverage_min": 0.95,
+  "ret_coverage_min": 0.95,
+  "max_clip_fraction": 0.05,
+  "retained_volume_range": [0.95, 1.05],
+  "centroid_error_max_mm": 1.0,
+  "secondary_q": 0.65,
+  "ramp_mm": 10.0,
+  "initial_fill_f": 0.5,
+  "seed": 11,
+  "generation_scope": "ORACLE_ENGINEERING_INITIALIZATION_ONLY"
+}
