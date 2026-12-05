@@ -1567,3 +1567,27 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   media uploads40->40 and foldercreates8->8, final40-file content identical by MD5. Final-source r2 report
   preserves r1. This does not claim a real network speedup or guarantee against all server rate limits.
 - Notebook pin/run tag updated; sources, splits, targets, checkpoints and completed records remain unchanged.
+
+
+## 2026-12-06 - Read completed TEXT3D r3 and add one-cell posthoc comparison
+
+- Executed notebook actually contains gpu_main_r3/backend6e68c9a: H11/H12 each500updates,8/8COMPLETEoutputs,
+  Drive149MD5confirmed and0failed, summary7777.95s. This is real returned GPU evidence; the later low-I/O patch
+  was not the code used for this run. Final gallery contains16PNGs(source/raw/composed), no realPOST reference.
+- Missing MAE/SSIM/Dice was an implementation omission. Added CPU-only saved-output reader, comparison renderer
+  and one-cell Colab wrapper. RealPRE/registeredPOST, filledsource andfour H11/H12 outputs share PRE-selected
+  physical planes; raw has a separatepanel. OfficialPOST overlaysID3only; generatedID1cavity/ID2peritumoral
+  signalalteration/ID3rET named explicitly. No cavityGT or cavity-truthDice invented.
+- Metrics reuse common-core500voxel/5%coverage conventions: normalizedMAE, axial-windowSSIM, officialrETDice
+  onlywhen supported/appropriate and FPmL/components for negativeGT; PREcopy/sourcebaselines andraw/composed
+  outsideFchanges remain separate. Requested-to-POST comparisons labelledcounterfactual-reference only.
+- Localfirst, fallbackfetches only requiredrunrecords/arrays via sharedDriveinventory, noweights/softfiles/quota.
+  Cases render through callback on the same loadedarrays, not rereading all volumes. New timestamped analysis
+  folder withCSV/report/PNG/embeddedHTML, one groupedoptionalDrivepublish; originalrun andnotebook unchanged.
+- Actually run16focusedCPUtests PASS15.97s; RuffPASS. Pureimportproof loads noTorch/Diffusers/Transformers.
+  Includes savedfloatNIfTI/uint16rawquantization, hashes/affine/U, NA/emptyGT, inclusive5%coverage, phantom
+  renderer andone-cell/fallbackfixtures. Actualr3fullvolumes are notlocal, so no numericpatientquality result
+  was computed here; userpastescellto scorealready-savedvolumes, with no train/regeneration/GPU execution.
+- Private annotated notebookgallery extracted underqc/text3d_r3_review_20261206_r1. ExecutednotebookSHA remains
+  c837fb1d7c3f6860045f2896caa3b5a5bb8cf0886ab2590d923809ca0f7eef17. Root viewed3actualgeneratedcleanPNGs;
+  fixedslicepreviews alone do not establish volumetricquality, clinicalacceptance or generalization.
