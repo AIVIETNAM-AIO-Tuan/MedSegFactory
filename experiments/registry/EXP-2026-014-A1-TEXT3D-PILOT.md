@@ -1,6 +1,6 @@
 # EXP-2026-014-A1-TEXT3D-PILOT — Điều khiển vị trí vùng can thiệp bằng text và SDF 3D
 
-> **Trạng thái triển khai 05/12/2026:** Người nghiên cứu đã yêu cầu bắt đầu code. P0/P1 và audit phụ thuộc TRAIN đã được hiện thực; notebook Colab CPU được bàn giao. Các dòng “PLAN ONLY” bên dưới mô tả trạng thái lúc soạn/review ban đầu. P2–P5 vẫn chưa triển khai/chạy vì parent target/representation chưa được giải quyết. Xem §14.
+> **Trạng thái 05/12/2026:** P0/P1 CPU audit đã hoàn tất trên24/24 TRAIN;18anchor usable,5/24target geometry đáp ứng đồng thời tiêu chí hiện tại. P1 audit_complete=True nhưng data_ready=False; P2–P5 chưa chạy. Xem§16 cho số đo và giới hạn; các mục lịch sử bên dưới giữ nguyên.
 
 Ngày 05/12/2026. Owner: người nghiên cứu; soạn: Codex; review độc lập: latest_cavity_design_audit, brainshift_range_primary, text3d_plan_skeptic. **PLAN ONLY — chưa sửa code model, chưa train, chưa generate theo kế hoạch này; đã kiểm clipping CPU khi review.** Người nghiên cứu yêu cầu một pilot dùng dải biên độ tham khảo y văn, giữ thiết kế hình thái cavity mới nhất. Việc phê duyệt soạn kế hoạch không tự mở lại các gate lịch sử hay cho phép chạy training dài.
 
@@ -427,3 +427,38 @@ Bước kế tiếp: người nghiên cứu chạy notebook CPU đủ24 TRAIN tr
 
 
 > #commentfromcodex: 2026-12-05 - P1 anchor protocol deviation recorded before target scoring: no fresh no-context reader could be allocated. Repeat placement uses an existing agent with primary coordinates hidden, but inherited project/image context remains; this is an engineering reread, not formal clinical blinding or independent clinical validation. Primary proposals are immutable before repeat integration. The predefined disagreement rule is retained: T16 primary-repeat distance 8.246 mm exceeds 6 mm, so its anchor remains REQUIRES_ANCHOR_REVIEW/NA without averaging. This records uncertainty rather than authorizing a target change.
+
+
+## 16. P1 completed audit — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — **Measured finding, not a target amendment or training approval.** Đã hoàn tất audit `text3d_p1_20261205_r1` trên đủ24 accepted TRAIN, tái dùng geometry từ Colab `text3d_cpu_r1`. Code thực chạy `54fb9684485160bd389b4f2dddbbe1df33bf707f`; CPU203.01s. P1 audit_complete=True, data_ready=False, training_enabled=False. P2–P5 chưa chạy.
+
+| Hạng mục | Kết quả / mẫu số |
+|---|---|
+| Downloaded geometry nguồn | Manifest514files đã khớp; 24/24 source exports/split/policy có binding |
+| Frozen weak p | 24/24 khớp array hashes của r2 audit và CREF identity; fingerprint/alias khớp; không tái tạo p |
+| Engineer anchors | 18/24 usable; 5UNCERTAIN(T03,T07,T08,T09,T24); 1REQUIRES_ANCHOR_REVIEW(T16) |
+| Repeat6 | T03/T08 đềuUNCERTAIN; T10=3.162mm,T12=1.732mm,T15=3.317mm; T16=8.246mm vượt6mm, giữNA |
+| Target geometry đáp ứng đồng thời quy tắc hiện tại | 5/24: T05,T11,T18,T20,T22; cả5 không có ID3/rET thật |
+| Weak C_ref không nằm hết trong R đã dịch | 13/18 ca có anchor usable (13/24 attempted); flags không loại trừ nhau |
+| rET | 7ca ID3dương: 3NA(T08,T09,T16); trong4ca đo được, T02/T12/T19 giữ100%, T13=0/763voxels |
+| F/U đã lưu | T13 có1881voxelR ngoàiF; 18/18 R đo được đều trongU. Không nới F/U |
+| Clipping template | 18/18 đo được đều≤5%; giữ5% như cũ |
+| Old search diagnostic | 16/18 có phần template mới ngoài PREcore+2mm chỉ có supervision cavity bằng0; đây là warning, không phải cavity GT |
+| Verification | 174focused/regression tests PASS20.94s; RuffPASS. Independent direct-voxel/physical-ball verifier4058checks PASS22.93s, zero mismatch; private delivery137checks PASS |
+
+> #commentfromcodex: 2026-12-05 — **Interpretation and limitation.** Coverage là tỷ lệ voxel reference nằm trong R, không phải Dice/độ đúng cavity. Ngưỡng100%C_ref rất nghiêm: T12 còn217/220(98.64%), chỉ thiếu3voxel; ID3 vẫn296/296. Vì vậy 5/24 không có nghĩa19ảnh kém hoặc19nhãn thật sai. Điểm là đại diện resectionbed do kỹ sư đọc, uncertainty4–6mm không phải CI; có thể khác centroid thể tích. Các độ dời là khoảng cách PRE-core centroid→điểm POST đại diện, chưa phải tissue correspondence, trường brain shift hoặc prior PRE-only. Không điều chỉnh điểm theo coverage đã chấm.
+
+Baseline R tại PRE giữ≥95%ID3 ở7/7ca dương và chứa100%C_ref ở24/24. C_ref cũ bị giới hạn quanhPRE(+2mm, cộng foreground/nhãnfilter) nên không xác nhận fullRC. Warning supervision bằng0 ngoài vùng đó không tự chứng minh những voxel ấy phải là cavity: R vẫn là vùng dự kiến can thiệp. T13 cho thấy dịch nguyênK để đặt bed có thể không giữ được residual/F cũ; không tự đổi điểm hay nới vùng để ép tương thích.
+
+Sản phẩm private (giữ ngoài Git): `data/RHUH-GBM/qc/text3d_p1_20261205_r1/` có identity/per-case/targets.csv/report/hashes; anchors và ảnh exact-plane ở `text3d_p1_anchor_review_20261205_r1`; verification ở `text3d_p1_20261205_r1_verification`; bản dễ đọc và HTML nhúng đủ24ảnh ở `text3d_p1_20261205_r1_delivery/` (`INTERPRETATION_vi.md`, `REVIEW_vi.md`, `table_readable.csv`, `gallery_standalone.html`). Run geometry, ảnh/nhãn/p/split/checkpoints cũ không đổi; notebook Colab đã lưu output không bị sửa.
+
+> #commentfromcodex: 2026-12-05 — **Next smallest step / proposal only.** P1 đã đóng phần đo, kết quả `P1_AUDIT_COMPLETE_TARGET_NOT_READY`. Cần amendment target/representation theo§5.3 và review anchorT16 vì đây là positive-case đã khóa choP2. Phân biệt fullRC supervision với weakpPRE-limited; giữ báo coverage liên tục, toàn bộ ID3 và giới hạnF/U. Không tự hạ100%, đổi cặpT16/T15 hay lấy5ca âm làm cohortmới. Sau khi dependency được giải quyết mới chạy preflight MSF theo§5.4; audit này chưa đánh giá chất lượng sinh MRI.
+
+Chạy lại audit bằng module (tag output mới, dữ liệu/points private gắn đúng hash):
+
+```bash
+python -m scripts.text3d_p1_audit --run-cpu-path <saved_cpu_run> --dataset-root <EXP-2026-001> --reference-run <cpu_preflight_20261203_r1> --anchors-path <anchors_train_v1.json> --output-dir <fresh_p1_run>
+```
+
+Code và CLI ở nhánh `codex/geometry-signal`; mọi logic audit nằm trong `.py`. Không cần chạy lại sweep19conditions để hoàn tất target audit. Local tests vẫn ignore theo yêu cầu của người nghiên cứu; archive+JUnit+hashes lưu private dưới `data/_runtime/text3d_p1_*20261205*`.

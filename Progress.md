@@ -1415,3 +1415,29 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   complete standardized TRAIN anchors and resolve the parent target/representation amendment before P2/P3.
 
 - Colab handoff pinned backend `810890c17eff66a10dfc6ef91dca924306770aaa`; notebook has7clean cells, explicit command_text wiring, no GPU metadata, and invalidates cached project modules before import. Live Colab/Drive remains NOT_RUN.
+
+
+## 2026-12-05 - TEXT3D P1 completed TRAIN audit
+
+- Researcher requested completion of P1. Added saved-run target audit and thin Python CLI on isolated
+  codex/geometry-signal; reused Colab geometry and frozen weak p, no geometry sweep/model training.
+- Run text3d_p1_20261205_r1 at code54fb9684485160bd389b4f2dddbbe1df33bf707f audited24/24 acceptedTRAIN
+  in203.01s CPU. Exact source NPZ/split/policy and historical r2/CREF p bindings checked. New source-bound
+  engineer anchor protocol frozen before scoring;19provisional points visually confirmed in exact3planes,
+ 18retainedusable,5UNCERTAIN,1repeat-disagreementNA(T16:8.246mm>6mm). No point averaging/coverage tuning.
+- P1 audit_complete=True; data_ready5/24, training_enabled=False. Compatible cases T05/T11/T18/T20/T22
+  are all rET-negative.13/18 measured shifted conditions do not contain100%oldC_ref; T12 misses3/220voxels
+  while preserving296/296rET. T13 has0/763rETcoverage and1881Rvoxels outside savedF. All18measured clips<=5%.
+  These are current engineering compatibility criteria, not evidence19images are poor or labels wrong.
+- Baseline R retains>=95%rET7/7positive and100%C_ref24/24. Six unresolved-point cases remain in24patient
+  denominator. C_ref is PRE-restricted weaksupervision, not fullRCtruth; point displacement is not measured
+  tissue motion, a calibrated CI or a fitted PRE-only prior. Repeat coordinates were hidden from primary
+  placement, but inherited project context prevents a formal clinical blinding claim; deviation recorded.
+- Tests actually run:174focused/regression tests PASS20.94s; RuffPASS. Independent verifier using direct
+  voxel shifts and physical-ball dilation(no productionimports) PASS4058checks22.93s, zero mismatch;
+  private HTML/CSV/manifest/embedded24PNG readback PASS137checks. Test archive/JUnit/hashes remain private.
+- Private immutable report: data/RHUH-GBM/qc/text3d_p1_20261205_r1; readable report/images in sibling
+  text3d_p1_20261205_r1_delivery. No raw/sourcep/curatedmask/frozenroles/checkpoints/completedruns or executed
+  usernotebook changed. No GPU, neural generation, DEV/test or external data upload. Clinical endpoint/CI:NOT_RUN.
+- Next: resolve approved parent target/representation amendment and T16anchor before fixed T16/T15 P2
+  preflight; do not change thresholds or substitute five negativecases automatically. Plan§16 records findings.
