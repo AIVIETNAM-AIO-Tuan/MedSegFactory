@@ -410,3 +410,20 @@ Các bài sau cung cấp số đo/timing, không cung cấp MRI–mask target, g
 - **Chưa chạy cohort thật bằng code mới, chưa chạy Colab/live Drive, VAE/UNet, training, inference hoặc DEV/test.** P2–P5 chưa có executable implementation trong notebook này. Parent target/representation amendment và sampler preflight vẫn phải được thực hiện trước neural phases.
 
 Bước kế tiếp: người nghiên cứu chạy notebook CPU đủ24 TRAIN trên Colab, gửi lại report/CSV; hoàn thiện anchor/target audit và quyết định amendment target/representation dựa trên bằng chứng. Không ghép delta ngẫu nhiên vào POST target không đổi để mở training.
+
+
+## 15. P1 target audit and engineer anchor protocol — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — Người nghiên cứu yêu cầu “hoàn thành P1” sau khi đọc run text3d_cpu_r1. Tiếp tục audit24TRAIN bằng frozenp đã có và đặt điểm kỹ sư từ ảnh POST. Không sửa target/codec, không mở P2/P3 hoặc tự nhập điểm legacy. Các tiêu chí dưới đây khóa trước khi đặt điểm/chấm coverage mới.
+
+- Hypothesis kỹ thuật: điều kiện đặt theo một điểm đại diện POST có thể kiểm tương thích với supervision hiện có; null là p bị cắt theo PRE hoặc ID3/support khiến R dịch không khớp. Baseline giữ R tại PRE; coverage dùng đầy đủ ID3/C_ref, biên5mm/clip5% giữ nguyên.
+- Nguồn geometry: run tải về text3d_cpu_r1 đã có hash xác minh. Chỉ đọc frozen accepted24TRAIN exports, split/policy nguyên bản; kiểm exactNPZhash với run. Sourcep từ cpu_preflight_20261203_r1, kiểm sourceaudit/config/alias và maskstatistics trước khi dùng; không tạo p mới.
+- Point protocolv1: ảnh POST T1ce registered thật, cùng frame RAS-mm. Dùng PREcore chỉ làm localizer để mở cửa sổ xem; **không xem p/C_ref, coverage outcome, nhãn rET hay điểm T03/T12 cũ** khi đặt. Xem stack axial/coronal/sagittal sạch tại offset−24..+24mm, bước6mm, và contextPRE/POST. FOV không quan sát được hiển thị riêng.
+- Điểm là vị trí đại diện trung tâm của resectionbed nhìn được ở cả3mặt, có thể gồm phần đen/xám trong bed; không tuyên bố centroid thể tích hoặc mô học. Không được dùng darkestvoxel/centroidp để suy điểm. Nếu không phân biệt được bed với cấu trúc khác hoặc nhiều compartment mơ hồ, lưu UNCERTAIN với lý do và để targetrowNA; không tự vẽ fullcavitytruth.
+- Provenance bắt buộc engineer_approximate, sourceNPZhash, evidencePNGhash, uncertainty_mm≥4 cho độ phân giải stack/đánh giá kỹ sư. Đây là engineeringuncertainty, không phải CI được hiệu chuẩn lâm sàng. Điểm đã chốt không thay theo coverage.
+- Repeat subset định trước T03,T08,T10,T12,T15,T16: một reviewerđộc lập đặt điểm trên cùng ảnh sạch, không biết điểmprimary. Ghi cảhai điểm và khoảng cách. Khoảng cách>6mm hoặc mộtreviewerUNCERTAIN => REQUIRES_ANCHOR_REVIEW, không tự lấy trung bình hay điều chỉnh để coverage đẹp. Chỉđược cập nhật pointversion mới trước khi scoring và có lý do ảnh.
+- Kiểm lại điểmprimary qua3mặt cắt đi qua đúngtọađộ trước khi khóa anchorsmanifest. Targetaudit riêng táidùng commonF/affineNIfTI đãlưu; không đo lại sweep hoặc dùng POST làm inferencecondition. Báo audit_complete riêng data_ready; hoàn tất audit có thể kết thúc bằng TARGET_INCOMPATIBLE/UNCERTAIN, không tự đổi threshold để gọiP1PASS.
+- Sản phẩm: anchorsprivateversioned, ảnhbằngchứng, targetCSV/report24rows, binding/hashes và independentverification. P2 vẫn đòi target/representationamendment và samplerpreflight theo§5.3–5.4.
+
+
+> #commentfromcodex: 2026-12-05 - P1 anchor protocol deviation recorded before target scoring: no fresh no-context reader could be allocated. Repeat placement uses an existing agent with primary coordinates hidden, but inherited project/image context remains; this is an engineering reread, not formal clinical blinding or independent clinical validation. Primary proposals are immutable before repeat integration. The predefined disagreement rule is retained: T16 primary-repeat distance 8.246 mm exceeds 6 mm, so its anchor remains REQUIRES_ANCHOR_REVIEW/NA without averaging. This records uncertainty rather than authorizing a target change.

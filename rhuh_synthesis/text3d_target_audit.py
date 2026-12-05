@@ -145,7 +145,8 @@ def audit_target(arrays, p, *, delta_ras_mm, margin_mm=5., c_ref_threshold=.5,
                              "c_ref_threshold": float(c_ref_threshold),
                              "ret_coverage_min": float(min_coverage),
                              "weak_c_ref_coverage_min": 1., "max_clip_fraction": float(max_clip)},
-              "coverage": {}, "geometry": None, "search_region_diagnostics": None}
+              "coverage": {}, "geometry": None, "search_region_diagnostics": None,
+              "condition_support": None}
     reasons = result["reasons"]
     if not core.any():
         reasons.append("EMPTY_PRE_CORE")
@@ -228,6 +229,14 @@ def audit_target(arrays, p, *, delta_ras_mm, margin_mm=5., c_ref_threshold=.5,
     else:
         field = _dilate(union, spacing, 10.) & support
         field_source = "PAIRWISE_ZERO_AND_DECLARED_SHIFT_PLUS_10MM_DIAGNOSTIC_ONLY"
+    mask_domain = (_binary(arrays["mask_domain_U"], pre.shape, "Mask domain U")
+                   if "mask_domain_U" in arrays else None)
+    result["condition_support"] = {
+        "shifted_R_voxels": int(region.sum()),
+        "R_outside_F_voxels": int((region & ~field).sum()),
+        "R_outside_U_voxels": None if mask_domain is None else int((region & ~mask_domain).sum()),
+        "mask_domain_U_provided": mask_domain is not None,
+        "scope": "DIAGNOSTIC_ONLY_NO_AUTOMATIC_PARENT_GATE_CHANGE"}
     domains = {"original_R": original, "shifted_R_raw": moved_raw,
                "shifted_R": region, "union_R_diagnostic_only": union, "shared_F": field}
     for name, domain in domains.items():
