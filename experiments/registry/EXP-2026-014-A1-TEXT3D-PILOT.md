@@ -1,6 +1,6 @@
 # EXP-2026-014-A1-TEXT3D-PILOT — Điều khiển vị trí vùng can thiệp bằng text và SDF 3D
 
-Ngày 05/12/2026. Owner: người nghiên cứu; soạn: Codex; review độc lập: latest_cavity_design_audit, brainshift_range_primary, text3d_plan_skeptic. **PLAN ONLY — chưa viết code, chưa train, chưa generate theo kế hoạch này.** Người nghiên cứu yêu cầu một pilot dùng dải biên độ tham khảo y văn, giữ thiết kế hình thái cavity mới nhất. Việc phê duyệt soạn kế hoạch không tự mở lại các gate lịch sử hay cho phép chạy training dài.
+Ngày 05/12/2026. Owner: người nghiên cứu; soạn: Codex; review độc lập: latest_cavity_design_audit, brainshift_range_primary, text3d_plan_skeptic. **PLAN ONLY — chưa sửa code model, chưa train, chưa generate theo kế hoạch này; đã kiểm clipping CPU khi review.** Người nghiên cứu yêu cầu một pilot dùng dải biên độ tham khảo y văn, giữ thiết kế hình thái cavity mới nhất. Việc phê duyệt soạn kế hoạch không tự mở lại các gate lịch sử hay cho phép chạy training dài.
 
 RQ1, phần điều khiển không gian của H2. Đây là một phần xử lý cavity, không phải mô hình brain shift toàn não, mô hình lực hay phương pháp dự đoán kết quả phẫu thuật thật.
 
@@ -51,14 +51,28 @@ Nguồn chính là [EXP-2026-014-A1](EXP-2026-014-A1.md), nhất là §3–6, b�
 
 > #commentfromcodex: 2026-12-05 — Đây là mở rộng tham số vị trí của khung A1. Không thêm mô phỏng lực, thay hình thái cavity bằng mesh, tạo mask cavity GT mới, đổi codec/loss hoặc coi vùng xám là lỗi chỉ vì nó không đen. `p/C_ref` hiện là nhãn yếu giống dịch, bị giới hạn theo PRE; không phải full RC đã được bác sĩ xác nhận. Patient-003 chỉ là tham khảo ontology, không được dùng train/chọn ngưỡng/chấm model.
 
-Baseline mã nguồn để đối chiếu lúc soạn:
+Baseline nguồn tại commit `471e383b0f46a7c94a9ba2518f7865482922fbb6`, nhánh **`codex/geometry-signal`**, worktree `data/_worktrees/geometry-signal`. Đây là nơi triển khai dự kiến. Bản plan ở root phục vụ đọc/review; root đang ở nhánh khác và có thay đổi của người nghiên cứu/Claude, không tự chuyển nhánh hay giả định đã có đủ module.
+
+Các SHA256 Windows raw-byte dưới đây giữ như lịch sử snapshot, **không dùng làm check xuyên hệ điều hành**:
 
 - A1 plan SHA256 `a712ae1e11e2fc9deca314bda873724808030bb9a110b49b0a228633b4c53d87`.
 - A1 config SHA256 `830f8c11dd01d8c17c54495babb2b50f44907f1a8ae9bfccf462d80e2ae97a0d`.
 - `localized_wiring.py` SHA256 `f1c53a0fabd517e6802fd63222bc86e07407bc895c45de21a108b0db1355bf5d`.
 - `scaffold_conditioning.py` SHA256 `ce2f823a8a183388222b08a37c6f7e19d6a208b11ee9056c73a7135229e24d98`.
 
-Khi triển khai phải đối chiếu lại nguồn và ghi Git SHA thực chạy; hash trên không chứng minh một training mới đã chạy.
+Khóa kiểm trên Colab bằng Git commit/blob và SHA256 của **văn bản UTF-8 chuẩn hóa LF**, không yêu cầu raw bytes CRLF bằng LF:
+
+| File | SHA256 UTF-8 LF |
+|---|---|
+| `experiments/registry/EXP-2026-014-A1.md` | `fd95edc9f8c4e9c6fc62d912218c4b972c8b13997a44db4f72214da830f8ce63` |
+| `configs/experiments/EXP-2026-014-A1.json` | `4209f9cc18c49ef00b28bd6d2972ae0fe949f1f1efafbf39e7e268bcb999cc9d` |
+| `rhuh_synthesis/localized_wiring.py` | `9b2b345cd62a005c92065ccdc405dc4492c99b8a153810bad0ecabca5fbf8267` |
+| `rhuh_synthesis/scaffold_conditioning.py` | `d66d7be2f70a58d03ed2e4d55761bb62098a3e3a4e87b1b8681ea9d412953951` |
+| `rhuh_synthesis/scaffold_conditioning_preop.py` | `5f5d43caa4133ebc717231cdf9feba62778acdf3acb40f157a08ed5dbad681d6` |
+
+Canonical: đọc UTF-8, bỏ BOM nếu có, CRLF/CR thành LF rồi encode UTF-8; không strip khoảng trắng hoặc đổi nội dung. Chỉ áp dụng cho source text. MRI/checkpoint/split/cache vẫn kiểm raw-byte hash. Run triển khai phải ghi SHA mới thực chạy, cấu hình và mọi dependency, kể cả cavity_targets/codec/training/sampler; hash trên không chứng minh training đã chạy.
+
+> #commentfromcodex: 2026-12-05 — Chấp nhận lỗi portability: đã tính lại raw/LF và Git blobs, xác nhận bốn hash cũ phụ thuộc CRLF. Thêm scaffold_conditioning_preop vì nó kiểm tương thích target. Không sửa raw files hoặc identity cũ để ép khớp hash.
 
 ## 3. Vì sao chưa gọi dải y văn là “khoảng tin cậy”?
 
@@ -112,7 +126,9 @@ Gọi Kq là K co/giãn quanh tâm vật lý theo q^(1/3). Áp dụng một phé
 
 `K(q,delta)=Translate_RAS(Kq,delta)`.
 
-Giữ cả bản không clip. Sau đó dựng R theo chính margin/support của A1, tính SDF trong 3D, rồi mới crop/đưa xuống latent. Chỉ đổi delta trong vòng đầu, khóa q=1. Đo clipping trên toàn template trước giao frame/support; không nhân nhiều tỷ lệ clip 5% độc lập.
+Giữ cả bản không clip. Sau đó dựng R theo chính margin/support của A1, tính SDF trong 3D, rồi mới crop/đưa xuống latent. Chỉ đổi delta, khóa q=1. Clip = `1 - n_template_trong_frame_và_support / n_template_trước_clip`; không nhân nhiều tỷ lệ clip 5% độc lập. Ngưỡng vẫn ≤0.05, không làm tròn 5.06% thành 5% để cho qua. Phần mất của dilation 5 mm chỉ báo riêng như parent.
+
+**pre_foreground không phải mặt pia/biên nội sọ đã được xác nhận.** Nó bắt nguồn từ foreground cường độ của ảnh rồi được resample. Chỉ gọi hướng đạt là khả thi theo support hiện tại; không suy hướng đó là hướng sụp thật, hướng vào vỏ não hoặc biên an toàn lâm sàng.
 
 Trước khi sinh một family kịch bản, cố định:
 
@@ -131,13 +147,35 @@ U vẫn là crop coverage × dải lát sinh của A1; mask raw tự do trên U.
 
 Thay support hoặc bỏ containment rET là amendment riêng; không làm lẫn với phép thử text+SDF.
 
+### 4.4 Cặp lệnh khả thi, khóa từ PRE trước mọi output
+
+Với mỗi bệnh nhân và axis, kiểm riêng 0, +10u, -10u theo cùng clip/FOV/latent-support rules; không đọc POST hay ảnh sinh để chọn:
+
+1. Zero và hai dấu đều hợp lệ: cặp chính `(-10u,+10u)`, loại `symmetric`, span lệnh 20 mm.
+2. Zero hợp lệ và đúng một dấu hợp lệ: cặp `(0,s*10u)`, loại `one_sided`, span 10 mm. s là dấu khả thi, không gọi mặc định là “inward”.
+3. Zero hoặc cả hai dấu không hợp lệ: axis `INPUT_INELIGIBLE`, giữ lý do trong bảng toàn cohort. Không giảm biên độ hoặc chọn hướng theo output đẹp.
+
+Mỗi axis có một cặp chính, giống nhau cho H11/H12. Cả hai loại dùng projected response ≥3 mm ở §8.2; báo loại cặp, span và gain riêng, không khẳng định độ khó bằng nhau. d=3/6 là secondary với tập eligible riêng khóa trước, không thay hàng d=10 thất bại. Mọi lệnh, kể cả không hợp lệ, có trong geometry report; common F/crop/U cố định trước output.
+
+**Đo kiểm lại comment, không phải chạy P1 đầy đủ:** audit CPU trên 24 TRAIN + 3 RHUH DEV, 486 hướng, 1.458 đối chiếu direct-helper với phép đẩy voxel độc lập đều PASS; 27 NPZ khớp hash sidecar. Với q=1 và dịch số nguyên trên frame 1 mm, đo full-template clip như trên:
+
+| Biên độ | TRAIN lỗi cặp đối xứng R / A / S | TRAIN lỗi ít nhất một axis |
+|---|---|---|
+| 3 mm | 1 / 0 / 0 | 1/24 |
+| 6 mm | 4 / 1 / 4 | 7/24 |
+| 10 mm | 13 / 5 / 10 | 15/24 |
+
+D2 chọn positive T16 rồi negative T15: -10R clip lần lượt 15.10% và 7.01%; -10S lần lượt 9.36% và 0.27%. Vì thế “first D2” ở đây là **T16**, không phải alias-sorted T15. Với S10 ở RHUH DEV: V1 +S clip 28.52%, -S 0%; V2 hai dấu 0%; V3 -S 5.06%, +S 0%. Luật đối xứng cũ chỉ giữ 1/3 RHUH, trần 5/7 dù cả bốn LUMIERE đạt. Luật một phía giữ được cả ba RHUH ở bước clip S10 (V1 dùng -S, V3 dùng +S); **chưa xác nhận** FOV/crop/latent và eligibility toàn bộ DEV/LUMIERE.
+
+> #commentfromcodex: 2026-12-05 — Chấp nhận kiểm theo hướng khả thi và giữ gate support 5%. Sửa cách đọc số: 7/24 ở 6 mm, 1/24 ở 3 mm là bất kỳ axis; riêng S là 4/24 và 0/24. Không nhận ngưỡng một phía 1.5–2 mm khi chưa hiệu chuẩn, cũng không dùng khái quát chưa kiểm chứng “GBM chủ yếu superficial/cortical”. Latent pitch 3 mm không phải giới hạn lượng tử tuyệt đối của centroid; 3 mm chỉ là coarse-response kỹ thuật. Evidence riêng tại `data/qc/text3d_comment_review_20261205_r1/clipping_verification.json`, không chứa trong public Git.
+
 ## 5. Mô hình và vấn đề giám sát không được bỏ qua
 
 ### 5.1 Cổng điều kiện có sẵn
 
 H11 có 4 kênh noisy latent + 4 PRE latent + 3 PRE label fractions. `ScenarioSampler.conditions(sdf)` trong `localized_wiring.py` thêm 1 kênh SDF sạch để thành H12, áp dụng cho cả hai luồng và CFG như A1. Không cần graph để truyền một vector tịnh tiến.
 
-Khởi tạo từ đúng K1_r1 step1000 đã có ontology của pipeline cavity, hash/model-config/codec cùng lineage. Tạo H12 bằng cách giữ các cột cũ và zero-init cột SDF theo đường đã kiểm. Không dùng frozen Stage5r2 với ID1=necrosis rồi gọi đó là MSF đã học điều kiện cavity mới.
+Khởi tạo từ đúng K1_r1 step 1000 đã có ontology của pipeline cavity, hash/model-config/codec cùng lineage. Tạo H12 bằng cách giữ các cột cũ và zero-init cột SDF theo đường đã kiểm. Không dùng frozen Stage5r2 với ID1=necrosis rồi gọi đó là MSF đã học điều kiện cavity mới.
 
 ### 5.2 Y văn cho lệnh thử, không cung cấp target training
 
@@ -152,7 +190,21 @@ Khởi tạo từ đúng K1_r1 step1000 đã có ontology của pipeline cavity,
 3. q_train=1. R_delta phải qua kiểm tương thích của target theo parent: full denominator của ID3, weak reference và source support. Không xóa loss ở phần target bị bỏ sót để che mâu thuẫn. Không dùng C_ref bị cắt theo PRE để tự xác nhận full cavity.
 4. Nếu không có điều kiện khớp hoặc target/codec không đạt, ca giữ nguyên trong bảng attempted với lý do. Không tự loại nó khỏi cohort train A1 để tuyên bố thành công. Một diagnostic subset chỉ có thể là một amendment được phê duyệt riêng và không đại diện toàn cohort.
 
-Nếu chưa chuẩn hóa được điểm TRAIN, vẫn làm được compiler/geometry ở P0/P1. Không có cách hợp lệ để y văn thay thế target supervision còn thiếu. Biến đổi đồng thời ảnh POST + mask chỉ là một nhánh target tổng hợp phụ, chưa thuộc vòng này.
+**Audit bắt buộc trước P3, trên đủ 24 TRAIN:** với delta_train có provenance hợp lệ, đo clipping, coverage toàn bộ ID3/C_ref bởi R_delta, phần R_delta ngoài vùng tìm p cũ, p-positive/support từng vùng và coverage bởi F riêng. ID3 rỗng ghi NA cho coverage; C_ref rỗng theo luật parent là target chưa đủ. Ca chưa có điểm POST chuẩn hóa ghi `MISSING_TRAIN_ANCHOR`, không suy điểm từ p bị giới hạn bởi PRE. Hiện chỉ có điểm kỹ sư xấp xỉ T03/T12 của pilot trước, chưa đủ delta_train cho 24 ca.
+
+`cavity_targets.frame_target` dùng `dilate(K_pre,2 mm)` với config EXP-010 hiện tại, còn giao scored/support đa chuỗi và official label=0. Ngoài vùng này p=0; grid_target xóa p trên voxel official label khác 0. A1 audit đòi **toàn bộ C_ref** trong R và ID3 coverage ≥.95. Chỉ dịch R nhưng giữ p cũ có thể làm điều kiện mâu thuẫn giám sát cavity. C_ref cũ không xác nhận full cavity ở vị trí mới.
+
+**Dependency cần giải quyết:** parent target amendment định nghĩa vùng tìm weak reference phù hợp từ TRAIN, kiểm với MRI/cavity evidence, rồi kiểm lại codec/representation/provenance. Không chuyển p cũ sang chỗ mới hoặc tự đổi 0 thành cavity. p tái tính vẫn là nhãn yếu giống dịch, không trở thành full RC GT. Nếu thiếu target phù hợp, dừng P3 ở `BLOCKED_PARENT_TARGET`, không chỉ sửa R để vượt audit.
+
+Có thể đo geometry-only `dilate(K_pre union K_shifted,5 mm)` trong P1 để thấy trade-off coverage/thể tích; **chưa thay R condition bằng union**. Union giữ cả hai vị trí, tăng vùng, thay nghĩa điều khiển/tâm và không tạo cavity supervision ngoài K + 2 mm. Nếu chọn union hoặc vùng riêng cavity/rET, cần amendment condition/containment/readout trước training. T12 ID3 coverage 16.89% ở R dịch + 5 mm là xung đột đã đo của ca đó, không phải quy luật rET luôn cố định ở thành u PRE.
+
+> #commentfromcodex: 2026-12-05 — Chấp nhận cảnh báo target và audit 24 ca. p=0 tạo giám sát background có thật, nhưng không phải hard clamp bảo đảm model không bao giờ sinh ở đó. Không coi union hay p tái tính là đã giải quyết full cavity.
+
+Chưa chuẩn hóa điểm TRAIN vẫn làm P0/P1; y văn không thay target. Một outcome/bệnh nhân cho phép học thuộc patient→outcome; train-overfit/sensitivity không chứng minh tổng quát hóa. Giữ DEV tách biệt và within-patient thay SDF với mọi input khác cố định.
+
+Augmentation đồng thời PRE/POST/nhãn/support/condition có thể kiểm equivariance tọa độ, nhưng giữ nguyên độ dời tương đối, không tạo outcome mới. Dịch riêng toàn POST+nhãn làm mô ổn định lệch khỏi PRE, có thể tạo target sai/shortcut biên ảnh. Local transplant còn phải xử lý vùng bỏ lại và vẫn là target tổng hợp. Chỉ xem các ý này như ablation riêng khi có thất bại cụ thể, không đưa vào P3 mặc định.
+
+> #commentfromcodex: 2026-12-05 — Chấp nhận nguy cơ học thuộc; chưa nhận synchronous shift là cách sửa trực tiếp. Phân biệt augmentation tọa độ với thay đổi hậu phẫu tương đối.
 
 ### 5.3 Gate lịch sử vẫn tồn tại
 
@@ -160,17 +212,31 @@ A1 D2/CREF chưa qua: soft VAE đạt 14/24 cavity geometry, binary-before-crop 
 
 > #commentfromcodex: 2026-12-05 — Đây là dependency thực, không phải kết luận brain shift không tồn tại hoặc displacement không hữu ích. Thất bại ở nhãn yếu/VAE phải trả về đúng owner của morphology/supervision. Hình thái và giám sát vẫn theo nguồn mới nhất đã duyệt; phần dịch chuyển không âm thầm sửa chúng để chạy được GPU.
 
+### 5.4 Gate sampler thực trước training dài
+
+ScenarioSampler khởi tạo mask từ latent rỗng noised ở t501; mask sau đó **free trên U**, không bị ép về rỗng mỗi bước. Beta schedule hiện có cho sqrt(alpha_bar501)≈0.5244, t981≈0.0760. Đây là hệ số latent, không phải 52% giải phẫu/parenchyma chắc chắn được giữ.
+
+EXP-010 E-eval ghi cavity decoded share **trong ROI core** bằng 0 ở 20/21 lượt, rất nhỏ ở một lượt. Không phải xác nhận toàn U rỗng; chưa tách nguyên nhân start/prompt/codec/training/mask mode. H12 có SDF và prompt cavity khác W4; không suy mọi P4 chắc chắn thất bại.
+
+Sau target/representation gate, P2 chạy **đúng full sampler**, seed 11, full family z + halo trên hai TRAIN overfit đã chọn; tối đa 100 update mỗi arm với ngân sách ghép cặp, không chỉ xem denoising loss. Finite/ontology/input identity được kiểm ở cả H11/H12. **Gate cavity không rỗng và đáp ứng lệnh áp dụng cho H12 sau overfit SDF**: với condition khớp target đủ để đo, mỗi ca sinh raw cavity ≥0.1 mL, containment hợp lệ, có MRI evidence khi review không overlay. Thêm cặp support-feasible khóa trước để đo mask response và MRI checks §8.4; H12 rỗng, MRI–mask tách rời hoặc hoàn toàn không có đáp ứng vượt repeat floor => SAMPLER_PREFLIGHT_FAIL, chẩn đoán trước P3. **H11 được kỳ vọng không đáp ứng lệnh**; ghi thể tích/ảnh/mask và mọi thất bại của baseline, không dừng vì nó không di chuyển. Nếu H11 đổi theo delta vượt repeat floor dù input giống nhau, kiểm leakage/RNG/implementation. Không yêu cầu counterfactual 100-update trùng POST thật hay coi overfit pass là generalization. Target quá nhỏ để đo thì báo không đủ điều kiện, không phóng target hoặc đổi ca theo output. Fail P2 chỉ dừng recipe/pilot hiện tại, không bác bỏ mọi MSF.
+
+Fallback dự kiến là **recipe riêng**, chỉ sau khi loại lỗi target/wiring: joint t_start=981 cho cả image + mask trên cùng hai TRAIN cases, H11/H12, seed, condition. DDIM 50 hỗ trợ 981 với 50 bước thay vì 26 ở 501. Profile runtime/safety; nếu được chọn phải khóa recipe chung trước P3/P4, giữ thất bại 501 và không chọn theo DEV. 981 vẫn source-noised, không phải pure noise. Không tự chuyển riêng một arm/ca.
+
+**Không thêm mask_t_start 981/image 501 trong vòng này:** sampler hiện chỉ có một t_start/lịch bước chung. Hai lịch cần đổi sampler/timestep-conditioning và kiểm riêng; không phải một tham số sẵn có. Cả hai recipe fail thì giữ P3 chưa chạy, trả về supervision/codec, không tăng step/CFG mù.
+
+> #commentfromcodex: 2026-12-05 — Nhận gate sampler và fallback joint 981 có điều kiện; không nhận “20/21 toàn mask rỗng vì empty start” hoặc H12 chắc chắn thất bại. Thử sampler TRAIN này chẩn đoán recipe, chưa xác nhận nguyên nhân hay hiệu quả trên DEV.
+
 ## 6. Các pha thực hiện và giới hạn ngân sách
 
 | Pha | Việc làm | Điều kiện đi tiếp / fail |
 |---|---|---|
 | **P0 — CPU, không bệnh nhân** | Parser có schema, alias kỹ thuật, mode exact/range, tọa độ và hình học fixture. Kiểm tất cả 6 hướng ở 0/3/6/10 mm; stress 15/20/25 và ngoại suy 30 mm chỉ ở fixture. | Tất cả fixture bắt buộc PASS. Lỗi hệ trục/đơn vị/zero-identity dừng, chưa đọc MRI. |
-| **P1 — geometry TRAIN** | Đọc accepted 24 TRAIN export với hash; dựng family R/SDF/F/U. Hiển thị raw trước support, valid sau support và giữ T03/T12 làm ví dụ đã biết, không gọi là unseen. | Tách `GEOMETRY_READY`, `SUPPORT_LIMITED`, `TARGET_NOT_READY`. Không nới 5 mm hoặc chuyển test sang dev. Xuất bảng 24/24 kể cả fail. |
-| **P2 — target/model preflight** | Xác minh checkpoint/ontology, parent VAE gate, parity H11/H12 với cột SDF zero, một forward/backward, gradient SDF, lưu/nạp. Overfit tối đa 100 update hai ca TRAIN theo luật chọn trước của A1; bỏ weights diagnostic sau đó. | Parent gate chưa được giải quyết => `BLOCKED_PARENT_REPRESENTATION` cho training, vẫn giao P0/P1. Không dùng một ảnh sinh ngẫu nhiên để thay gate. |
+| **P1 — geometry TRAIN** | Đọc đủ 24 accepted TRAIN export có hash; dựng R/SDF/F/U, geometry/feasible-pair table và audit delta_train–ID3–p tại §5.2. Ca chưa có anchor giữ MISSING_TRAIN_ANCHOR; không suy từ weak p. | Tách GEOMETRY_READY, SUPPORT_LIMITED, TARGET_NOT_READY. Geometry clipping audit 05/12 chỉ là một phần đã kiểm, chưa hoàn tất P1. Không nới 5 mm, không đổi split. |
+| **P2 — target/model preflight** | Check checkpoint/ontology/parent VAE, parity/gradient/save-reload; overfit tối đa 100 update, **positive T16 rồi negative T15**, theo D2. Thực chạy full sampler và MRI-side checks §5.4/§8.4 trước P3. | Parent target/representation chưa giải quyết => BLOCKED. Cặp chọn trước không đủ điều kiện thì báo, không thay bằng ca tạo ảnh đẹp. Không dùng loss giảm thay bằng chứng sampler. |
 | **P3 — matched small training** | Chỉ sau P2: H11 và H12, cùng input/target/order/noise/timestep/budget. TRAIN geometry là target-compatible; lệnh counterfactual ngẫu nhiên chỉ xuất hiện ở evaluation. | Dừng NaN/OOM/gradient không vào SDF hoặc provenance sai. Không tăng số step vì một arm trông xấu. |
-| **P4a — đọc điều kiện trên TRAIN** | Hai ca P2, seed 11, q=1, cờ rET bằng cờ target TRAIN của từng ca và giữ nguyên trong family. Slab 12 lát chỉ dùng 0/±10 mm trục R: 2 ca × 3 lệnh × 2 arms = 12 output slab, để debug sensitivity và xem đáp ứng trong mặt phẳng. | Không chấm centroid 3D hoặc dịch trục S từ slab này. Lỗi wiring/finite/identity => dừng. Không chọn lại lát theo output đẹp và không coi vắng cavity trong một slab là vắng cavity cả volume. |
-| **P4a-3D — xác nhận đủ dải z** | Trước khi mở DEV, chọn ca đầu tiên theo thứ tự D2 đã khóa; sinh 0/±10 mm trục S, seed 11, hai arms: 6 output trên **toàn dải z của family + halo**. Nếu qua mới thêm ±6 mm trục S, thêm 4 output. | Mọi arm/lệnh phải có cùng extent và validity. Không đủ FOV cho cả cặp đối hướng => input-ineligible, không cắt còn slab để tính tâm. Profile một cặp inference đầy đủ trước khi duyệt ngân sách P4b. |
-| **P4b — DEV, sau khi khóa model** | Dùng danh sách dev gốc, dự kiến 3 RHUH + 4 LUMIERE; không fit trên dev. q=1, cờ rET=0 là kịch bản chính cho mọi lệnh. Sinh đủ dải z của family + halo, trước tiên 0/±10 mm trục S, seed 11, hai arms: tối đa 42 output nếu đủ 7 ca. Chỉ khi đạt kỹ thuật mới mở R/A và seed 22/33. | Mẫu số endpoint được khóa trước, full attempts báo riêng. Có <6 dev hoặc thiếu một cohort => `INCONCLUSIVE` cho so sánh cohort theo A1. Không kéo test vào để đủ số. |
+| **P4a — đọc điều kiện trên TRAIN** | Hai ca P2, seed 11, q1, rET flag theo target và cố định. Slab 12 lát chỉ debug trục R, zero + các dấu 10 mm hợp lệ theo §4.4. Theo clip audit hiện tại T16/T15 chỉ dùng 0/+10R: **8 output slab** cho 2 arms; xác nhận thêm crop/latent trước khi chạy. | Không chấm centroid 3D hoặc dịch S từ slab. Lỗi wiring/finite/identity dừng. Không chọn lại lát theo output, không gọi vắng cavity trong slab là vắng cả volume. |
+| **P4a-3D — xác nhận đủ dải z** | Ca đầu D2 là **T16 positive-first**. Full family z + halo, seed 11, zero và lệnh S10 khả thi: hiện 0/+10S, 2 arms => **4 output**. Sau pass mới chạy các dấu 6 mm đã đủ điều kiện, thêm tối đa 4 output. | Common extent/validity. Nếu không còn cặp khả thi thì input-ineligible, không đổi sang T15 theo kết quả; sửa protocol cần amendment. Profile một cặp full inference trước P4b. |
+| **P4b — DEV, model đã khóa** | Roster gốc dự kiến 3 RHUH + 4 LUMIERE, không fit DEV. q1, flag 0, seed 11; full z-family + halo. Bắt đầu S10, dùng §4.4 và sinh zero + các dấu đủ điều kiện. Clip hiện tại cần 14 RHUH output; LUMIERE tối đa 24 => **trần 38 output** trước exclusions khác. Chỉ sau pass mới mở R/A, seeds 22/33. | Khóa eligible set trước output; ghi symmetric/one-sided riêng. Có <6 dev với ít nhất 1 eligible axis hoặc thiếu một cohort => INCONCLUSIVE theo A1. Chưa xác nhận 4 LUMIERE; không lấy test để đủ số. |
 | **P5 — ghép hình thái** | Sau khi đã hiểu phản ứng dịch ở q1, ghép lại q=.65/1/1.32 và flag 0/1 theo A1, giữ cùng F/crop/noise trong family mới. | Chỉ kiểm tương tác, không coi q là mức sụp đã học. Có xung đột => giữ kết quả q1 và mở card riêng. |
 
 T03/T12 được xem nhiều lần để thiết kế nên là ca minh họa/phân tích lỗi, không chứng minh generalization. K1 có thể đã thấy các TRAIN case; không gọi một TRAIN overlay “unseen patient” dù không dùng trong 100 update diagnostic. Test thật và 8 LUMIERE test tiếp tục khóa.
@@ -181,7 +247,7 @@ Mỗi family chính dựng common F từ toàn bộ lệnh R/A/S 0/3/6/10 mm đ�
 
 P3 kế thừa: train seed 2026, AdamW LR 1e−5/WD .01, 500 update mỗi arm, bf16, effective batch 20; 4×5 hoặc fallback 2×10 giống nhau cho cả hai. Chọn step 500 trước; checkpoint 250/500 theo policy A1. Không thay loss hoặc oversampling. Profile 20 update để dự toán thời gian/VRAM trước khi chạy 500, không hứa số giờ từ một GPU khác.
 
-Sampler giữ DDIM 50 bước cấu hình/26 bước từ t501, CFG 7.5, eta 0, rho .9, không TV, seed 11 trước rồi 22/33. User tự chọn accelerator trong Colab; notebook không đóng metadata G4/A100 hay loại GPU cố định. Data/checkpoint ở storage được phép, không upload MRI lên dịch vụ text bên ngoài.
+Recipe mặc định giữ DDIM 50 cấu hình/26 bước từ t501, CFG 7.5, eta 0, rho .9, không TV, seed 11 rồi 22/33. Fallback joint 981 chỉ theo §5.4, 50 bước và profile riêng; khóa cùng một recipe cho cả hai arm trước DEV. User tự chọn accelerator trong Colab; notebook không đóng metadata G4/A100 hay loại GPU cố định. Data/checkpoint ở storage được phép, không upload MRI lên dịch vụ text bên ngoài.
 
 ## 7. Baseline và đối chứng để nhận đúng cơ chế
 
@@ -220,17 +286,27 @@ SDF là vùng can thiệp, không phải centre target cứng. Không yêu cầu
 
 Với mỗi patient/seed/axis, tính tâm của **toàn bộ** nhãn cavity raw hợp lệ trên U, không chọn riêng thành phần thuận lợi. Báo thể tích/số thành phần. Nếu cavity <0.1 mL thì centroid không đủ ổn định cho readout này: ghi `CAVITY_TOO_SMALL_OR_EMPTY` và tính là không có bằng chứng điều khiển, không gán tâm 0. Mốc 0.1 mL là noise floor kỹ thuật đề xuất, không kết luận cavity thật nhỏ hơn là sai.
 
-Với u là hướng đơn vị:
+Với u là unit RAS và c là tâm raw cavity:
 
-`separation = dot(cavity_centre(+10u) - cavity_centre(-10u),u)`.
+- Symmetric: `response = dot(c(+10u)-c(-10u), u)`, command_span=20 mm.
+- One-sided: `response = dot(c(s*10u)-c(0), s*u)`, command_span=10 mm.
+- Báo thêm `gain=response/command_span`, response mm, thể tích và loại cặp. Không gộp gain như thể endpoint của hai strata hoàn toàn tương đương.
 
-Đề xuất coarse-response pass khi separation ≥3 mm, không đảo dấu, cavity containment ≥.95 trong R tương ứng, output kỹ thuật hợp lệ và không có lỗi MRI–mask rõ trong review kỹ thuật. Không yêu cầu độ dài separation=20 mm. Khi khảo sát 0/6/10 cùng hướng, báo từng projection so với 0 và số lần đảo thứ tự lớn hơn tolerance 3 mm; monotonicity một mình không đủ vì đầu ra bất động cũng có thể trông đơn điệu.
+Coarse-response pass khi response ≥3 mm, không đảo dấu, cavity containment ≥.95 trong R tương ứng của cả hai output, output kỹ thuật hợp lệ, qua automatic MRI non-response screen §8.4 và không có lỗi MRI–mask rõ ở engineering review. Không yêu cầu output dịch đúng 10/20 mm hoặc đồng nhất mask với template. Ở secondary 0/6/10 cùng hướng, báo projection từ zero và đảo thứ tự lớn hơn tolerance 3 mm; output bất động không được pass chỉ nhờ monotonicity.
 
-Primary kỹ thuật trên DEV là tỷ lệ **patient-axis** qua coarse-response; mỗi bệnh nhân được weight bằng nhau. Eligibility của patient-axis được xác định từ PRE và hai điều kiện đối hướng **trước mọi output**, giống nhau cho H11/H12. Mỗi patient-axis đã eligible nhưng một lệnh có cavity rỗng/<0.1 mL, mask lỗi, lỗi model hoặc thiếu output đều tính **non-pass**, kèm lý do; không loại khỏi mẫu số của arm. Báo input exclusions riêng và bảng đầy đủ cả cohort dự kiến.
+**Estimator equal-patient:** gọi A_i là tập axis eligible của bệnh nhân i, khóa trước output và chung cho H11/H12. Với từng arm h, `s_i(h)=sum(pass_ia(h), a in A_i)/|A_i|`; `S(h)=mean_i(s_i(h))` trên N bệnh nhân có |A_i|≥1; paired difference `Delta=mean_i(s_i(H12)-s_i(H11))`. Không lấy tổng passed_axes/tổng eligible_axes vì sẽ tăng trọng số bệnh nhân nhiều hướng khả thi. Báo riêng từng axis và symmetric/one-sided, kèm toàn bộ cohort intended, input exclusions và số bệnh nhân có 0 eligible axis.
 
-Seed 11 là primary đã khóa. Seeds 22/33 là replication báo riêng rồi tổng hợp trong patient, không thêm thành bệnh nhân hoặc mẫu patient-axis độc lập. Mọi centroid/containment 3D chính dùng full family z extent + halo, không dùng slab 12 lát. Vòng đầu trục S chỉ được kết luận về trục S; muốn gọi là điều khiển 3D cần kết quả R/A/S riêng.
+Mỗi patient-axis đã eligible mà một lệnh sinh cavity rỗng/<0.1 mL, mask lỗi, model error hoặc thiếu output là **non-pass**, không bỏ khỏi denominator của arm. MRI readout thiếu vì ROI cố định quá nhỏ phải được xác định trước output; ghi lý do và giữ tỷ lệ input eligibility. Không dùng absence của MRI evidence như bằng chứng đã khớp.
 
-Đề xuất mức đủ để tiếp tục development: ≥80% toàn bộ patient-axis có input eligible ở mẫu số chung có coarse-response ở H12, H12 hơn H11 ít nhất 20 điểm phần trăm, không fail các guard bắt buộc. Với n nhỏ, báo paired patient bootstrap 95% CI, 10000 lần, seed 20261205, cluster mọi axis trong patient và phân tầng cohort; CI chưa tách 0 => `MECHANISM_SUGGESTIVE/INCONCLUSIVE`, không tuyên bố robust improvement. Khoảng bootstrap này mô tả endpoint pilot, không phải CI của độ dời sinh học. Không hạ tiêu chí sau khi xem ảnh.
+Seed 11 primary; 22/33 replication báo riêng/tổng hợp trong patient, không tăng N độc lập. Mọi centroid/containment 3D dùng full z-family + halo, không slab 12 lát. Vòng S chỉ kết luận về S; muốn gọi điều khiển 3D cần báo R/A/S.
+
+Ngưỡng development giữ S(H12)≥.80, Delta≥.20, không fail guards. **Primary bootstrap chỉ dùng seed 11**: paired patient bootstrap 95% CI, 10.000 lần, bootstrap seed 20261205, phân tầng cohort, giữ toàn bộ axis trong patient. Tóm tắt/CI ghép seeds 22/33 là secondary replication riêng, không đưa vào primary hoặc tăng N. Với N≤7, CI chỉ mô tả bất định pilot, có thể suy biến; không dùng cận bootstrap dương như bằng chứng suy luận đủ.
+
+**Small-N exact bổ sung:** `d_i=s_i(H12)-s_i(H11)`, b=#d_i>0, c=#d_i<0, ties báo riêng. Exact sign test hai phía trên b+c cặp khác 0: `p=min(1,2*sum_{k=0}^{min(b,c)} C(b+c,k)/2^(b+c))`; tất cả ties thì p=1, không có bằng chứng hướng. Đây kiểm xu hướng dấu paired difference, không kiểm trực tiếp mean Delta; một axis với endpoint nhị phân tương ứng exact discordance. Không test độc lập từng axis rồi chọn p nhỏ.
+
+Muốn gọi robust improvement cần N≥6/hai cohort, effect + safety, CI không chứa 0, exact p≤.05 và replication; nếu chỉ qua functional/effect criteria thì `MECHANISM_SUGGESTIVE/INCONCLUSIVE`, vẫn có thể đề xuất bước development nhỏ. Với ≤5 cặp khác 0, p hai phía nhỏ nhất=.0625; không hạ gate để promote và không coi thiếu power là bác bỏ cơ chế. Bootstrap này không phải CI độ dời sinh học.
+
+> #commentfromcodex: 2026-12-05 — Nhận equal-patient formula/exact check; sửa cụm “patient-axis rate” vốn chưa định nghĩa rõ trọng số. Giữ output failures trong mẫu số chung. Ngưỡng ≥3 mm một phía không phải kết quả clinical calibration và được báo riêng đối xứng.
 
 ### 8.3 Safety và bằng chứng ảnh
 
@@ -241,6 +317,19 @@ Seed 11 là primary đã khóa. Seeds 22/33 là replication báo riêng rồi t�
 - rET flag được giữ cố định trong phép dịch chính. Sau đó mới so flag 0/1 theo A1; endpoint phát hiện/FP/ảnh–mask không đổi. Không chấm một counterfactual no-rET bằng Dice so với residual thật như thể đó là target bắt buộc.
 - Nếu có hai bác sĩ đọc theo phạm vi hợp đồng: giữ rubric/blinding A1 và quyền export. Nếu không có, chỉ báo engineering review, `CLINICAL_REALISM_NOT_ASSESSED`; không dùng đồng thuận agent thay chuyên môn.
 
+### 8.4 Readout MRI tự động, tách khỏi tâm mask
+
+Các ROI dựng từ PRE và condition đã khóa, không từ output. Với cặp (a,b), đặt `Q0=(R_a union R_b) intersect pre_foreground` **trước khi giao crop/FOV/dải sinh**; `W_input` là validity/FOV từ PRE input geometry, không dùng POST DEV. Đặt `Q=Q0 intersect U intersect F intersect W_input`; `excluded_fraction=1-|Q|/|Q0|`. Đây là coverage của vùng intended-valid-support, không tính phần dilation ngoài pre_foreground lần thứ hai; template clip đã có gate riêng §4.2. Q0 rỗng, Q<500 voxel hoặc excluded_fraction>0.05 làm MRI endpoint input-ineligible trước sinh. Lobes `L_a=(R_a minus R_b) intersect Q`, `L_b=(R_b minus R_a) intersect Q`; lobe<500 voxel chỉ NA cho readout lobe. Báo cả full/valid counts. Dùng f=(X-mu)/(brain-mu), levels PRE chung từ source_image như A1; denominator≤0/nonfinite thì input invalid. Không fit scale từng output.
+
+1. **MRI có phản ứng hay không:** `D_MRI=mean_Q(abs(f(X_b)-f(X_a)))`, báo thêm median/p95 và số voxel. Đo riêng raw/composed. Với mỗi ca/arm, chạy repeat cùng condition + seed thêm một lần tại endpoint a; repeat floor là lớn nhất của D_repeat_raw/composed. Ngưỡng phát hiện kỹ thuật `tau=max(1e-6,10*repeatfloor)` trong đơn vị f, khóa trước. Nếu mask đạt response nhưng raw hoặc composed D_MRI≤tau, gắn `MASK_ONLY_RESPONSE/MRI_NO_DETECTABLE_RESPONSE`, non-pass. Vượt tau chỉ chứng minh pixel phản ứng, **không chứng minh cavity di chuyển đúng**; engineering/clinical review vẫn cần. Repeat thiếu/error sau khi input eligible thì không chứng nhận pass và giữ failure trong mẫu số.
+2. **Phản ứng ở các lobe:** báo median signed `f(X_b)-f(X_a)` và mean absolute tại L_a, L_b; kèm p95, voxels. Không khóa dấu “phải tối hơn” làm cavity-success gate: full RC có thể xám, viền/mô thay đổi có thể triệt tiêu median.
+3. **Vùng u gốc bỏ lại:** `V_delta=K(0) minus R_delta`, giao common coverage/F/support. Khi ≥500 voxel, báo MAE so PRE, MAE so source initialization và median|f(X)-.5|; riêng phần interior K thật được fill để không nhầm transition band. Tương tự repeat floor, output gần như y nguồn gắn `RETAINED_INITIALIZATION_REVIEW`. Đây là cờ xem lại ghosting/fill, không phải bằng chứng mô học sai hoặc yêu cầu mọi mô phải trở lại healthy brain.
+4. Lưu bản đồ difference cùng phép đo, xem MRI không overlay trước, rồi mask. Không dùng POST thật của DEV để chọn delta/ROI/tau hay tuyên bố các counterfactual phải giống outcome đó.
+
+Chi phí repeat thêm một output/eligible patient-axis/arm; zero có thể tái sử dụng trong cùng family/seed/arm nếu identity trùng. Trong vòng S, tối đa 14 repeat outputs thêm vào trần 38 primary outputs, tổng ≤52 trước fallback/replication. Profile trước DEV; không âm thầm bỏ repeat để tiết kiệm rồi gọi thay đổi rất nhỏ là đáp ứng.
+
+> #commentfromcodex: 2026-12-05 — Nhận readout MRI và ghosting tự động, nhưng từ chối dùng độ tối hoặc sự giống PRE làm chuẩn cavity. Mục này chỉ phát hiện pixel không đổi/giữ khởi tạo; image–mask correspondence vẫn chưa có automated ground truth.
+
 ## 9. Xử lý từng nhóm thất bại
 
 | Tình huống | Xử lý đã định trước |
@@ -249,11 +338,12 @@ Seed 11 là primary đã khóa. Seeds 22/33 là replication báo riêng rồi t�
 | Geometry đúng nhưng latent SDF trùng | Gắn condition collision; kiểm crop/downsampling. Chỉ mở đề xuất tăng representation sau bằng chứng này; không thêm graph ngay. |
 | Model không nhạy với SDF | Kiểm channel/CFG/gradient/checkpoint và target compatibility trước, không tăng CFG mù. |
 | Model nhạy nhưng cavity không di chuyển | `SENSITIVITY_WITHOUT_CONTROL`; kiểm model đang dùng SDF cho texture/mask noise hay vị trí. Không gọi là thành công 3D. |
-| Cavity mask di chuyển nhưng MRI không khớp | `MASK_ONLY_RESPONSE`; không promote. Trả về joint appearance/supervision, không cắt mask để giấu. |
+| Cavity mask di chuyển nhưng MRI không khớp | Dùng repeat/lobe checks §8.4 và review; MASK_ONLY_RESPONSE tính non-pass. Không promote hoặc cắt mask để giấu. |
 | Hình còn u PRE sáng dù R dịch | Kiểm nguồn K cố định, target/codec và learned path; không kết luận mọi MSF không làm được từ frozen weights. |
 | T03 support/FOV chưa đủ căn cứ | Geometry vẫn báo; neural endpoint NA với lý do. Giữ raw/valid evidence, không nới hay cắt theo POST. |
 | TRAIN delta/R không khớp target | Không ghép sai; dừng target compatibility. Coverage giữ full mẫu số, không xóa voxel/loss bên ngoài. |
-| VAE/ontology vẫn lỗi | Chỉ giao P0/P1, chờ parent amendment; không lấy Stage5 necrosis làm cavity-trained model. |
+| VAE/ontology/target vẫn lỗi | Chỉ giao P0/P1 và audit coverage; chờ parent amendment. UnionR không tự tạo p phù hợp; không lấy Stage5 necrosis làm cavity-trained model. |
+| Sampler t501 không sinh cavity phù hợp trên TRAIN diagnostic | Giữ record fail, kiểm target/wiring rồi mới joint981 theo §5.4. Không tự thêm mask-only timestep hoặc thử tới khi chọn được ảnh đẹp. |
 | d3 không khác nhưng d10 có đáp ứng | Báo resolution limited, chưa xác nhận “mức nhẹ”; giữ số mm trên UI. |
 | Primary pass nhưng stress fail | Giới hạn claim vào dải đã thử; không tăng range hoặc gọi stress fail là thiếu generalization toàn mô hình. |
 | Chỉ một axis hoặc TRAIN pass | Claim theo axis/engineering memorization; không gọi là 3D generalization. |
@@ -289,15 +379,17 @@ Sản phẩm vòng đầu là bản kiểm thử text → numeric → SDF, ảnh
 
 > #commentfromcodex: 2026-12-05 — Independent skeptic: ≤1 mm thuộc phép dịch template, không thuộc cavity output vì SDF chỉ là envelope. Common F/source fill phải cố định; các kịch bản ngẫu nhiên không được đi với POST target không đổi. Dải y văn không xác lập lực, hướng hay khoảng tin cậy của RHUH. Các điều này đã được giữ trong kế hoạch.
 
-> #commentfromcodex: 2026-12-05 — Final review fixes incorporated before execution: slab 12 lát không thể đánh giá dịch ±10 mm theo S; mọi readout 3D cần full family extent. Mẫu số input-based chung giữ mọi lỗi output là non-pass, primary seed11 riêng replication. Phân biệt wrong condition trong paired-loss probe với lệnh đối hướng hợp lệ của counterfactual. Đây là sửa kế hoạch trước chạy, không phải kết quả thực nghiệm mới.
+> #commentfromcodex: 2026-12-05 — Final review fixes incorporated before execution: slab 12 lát không thể đánh giá dịch ±10 mm theo S; mọi readout 3D cần full family extent. Mẫu số input-based chung giữ mọi lỗi output là non-pass, primary seed 11 riêng replication. Phân biệt wrong condition trong paired-loss probe với lệnh đối hướng hợp lệ của counterfactual. Đây là sửa kế hoạch trước chạy, không phải kết quả thực nghiệm mới.
 
-Chỉ đọc tài liệu/code/config và y văn để soạn. **Chưa chạy P0–P5, chưa thêm module/config/notebook thực thi, chưa đo hiệu quả của text + SDF mới.** Các kết quả 41 tests/735 checks/75 giây trong CENTROID-PILOT thuộc thí nghiệm trước, không được ghi thành validation của card này. Bước tiếp nhỏ nhất là review/khóa card rồi hiện thực P0/P1; training phải giải quyết dependency P2 trước.
+Bản soạn ban đầu chỉ đọc tài liệu/code/config và y văn. Review ngày 05/12 bổ sung phép đo clipping CPU độc lập ở §4.4: 27 case, 486 direction rows, 1.458 đối chiếu PASS; không đọc MRI intensity hoặc chạy GPU. Đây chỉ xác minh comment hình học, **chưa hoàn tất P0–P5, chưa thêm module/config/notebook thực thi TEXT3D, chưa đo hiệu quả model text + SDF**. Các kết quả 41 tests/735 checks/75 giây trong CENTROID-PILOT thuộc thí nghiệm trước, không được ghi thành validation của card này. Bước tiếp nhỏ nhất là review/khóa card rồi hiện thực P0/P1; training phải giải quyết dependency P2 trước.
+
+> #commentfromcodex: 2026-12-05 — Revision sau nhận xét bên ngoài: nhận feasibility-per-ray, dependency p/ID3, sampler gate, canonical hashes, MRI-side diagnostics và equal-patient/exact statistics. Không nhận tự động hạ 1.5–2 mm, union R như lời giải target, POST-only shift augmentation như cặp thật, mask 981/image 501 như API hiện hữu, hay kết luận “H12 sẽ luôn rỗng”. Đây là sửa **đề xuất plan**, chưa phê duyệt/triển khai thay model, targets, sampler hoặc gate parent. PRE-only geometry DEV đã xem cho protocol feasibility; không dùng output DEV/test để chọn recipe.
 
 ## 13. Citation ledger cho phần biên độ
 
 Các bài sau cung cấp số đo/timing, không cung cấp MRI–mask target, graph hay weights cho MSF. Không tái lập thuật toán cơ học của chúng; status của cách dùng là **conceptual adaptation of amplitude scale**. Điểm đo mô tương ứng và điều kiện intraoperative/postoperative của nguồn không trở thành input khả dụng PRE-only của ta.
 
-1. Dumpuri P., Thompson R.C., Cao A., Ding S., Garg I., Dawant B.M., Miga M.I. *A fast and efficient method to compensate for brain shift for tumor resection therapies measured between preoperative and postoperative tomograms.* IEEE TBME57(6):1285–1296,2010. DOI10.1109/TBME.2009.2039643. Giám sát/validation bằng mốc mô tương ứng; dùng ở đây chỉ cho thang PRE–POST sớm.
-2. Chen I., Coffey A.M., Ding S., Dumpuri P., Dawant B.M., Thompson R.C., Miga M.I. *Intraoperative Brain Shift Compensation: Accounting for Dural Septa.* IEEE TBME58(3):499–508,2011. DOI10.1109/TBME.2010.2093896. TableII và discussion về POST ngày1–2; nhóm POST trùng nguồn trước, không gộp như cohort mới.
-3. Nimsky C., Ganslandt O., Cerny S., Hastreiter P., Greiner G., Fahlbusch R. *Quantification of, visualization of, and compensation for brain shift using intraoperative magnetic resonance imaging.* Neurosurgery47(5):1070–1079,2000. DOI10.1097/00006123-200011000-00008. Chỉ hỗ trợ upper stress scale intraoperative, không phải cavity-anchor prior.
-4. Trantakis C., Tittgemeyer M., Schneider J.P., Lindner D., Winkler D., Strauss G., Meixensberger J. *Investigation of time-dependency of intracranial brain shift and its relation to the extent of tumor removal using intra-operative MRI.* Neurological Research25(1):9–12,2003. DOI10.1179/016164103101200923. Serial intraoperative MRI, n=6; chỉ hỗ trợ mức stress25mm.
+1. Dumpuri P., Thompson R.C., Cao A., Ding S., Garg I., Dawant B.M., Miga M.I. *A fast and efficient method to compensate for brain shift for tumor resection therapies measured between preoperative and postoperative tomograms.* IEEE TBME 57(6):1285–1296, 2010. DOI 10.1109/TBME.2009.2039643. Giám sát/validation bằng mốc mô tương ứng; dùng ở đây chỉ cho thang PRE–POST sớm.
+2. Chen I., Coffey A.M., Ding S., Dumpuri P., Dawant B.M., Thompson R.C., Miga M.I. *Intraoperative Brain Shift Compensation: Accounting for Dural Septa.* IEEE TBME 58(3):499–508, 2011. DOI 10.1109/TBME.2010.2093896. Table II và discussion về POST ngày 1–2; nhóm POST trùng nguồn trước, không gộp như cohort mới.
+3. Nimsky C., Ganslandt O., Cerny S., Hastreiter P., Greiner G., Fahlbusch R. *Quantification of, visualization of, and compensation for brain shift using intraoperative magnetic resonance imaging.* Neurosurgery 47(5):1070–1079, 2000. DOI 10.1097/00006123-200011000-00008. Chỉ hỗ trợ upper stress scale intraoperative, không phải cavity-anchor prior.
+4. Trantakis C., Tittgemeyer M., Schneider J.P., Lindner D., Winkler D., Strauss G., Meixensberger J. *Investigation of time-dependency of intracranial brain shift and its relation to the extent of tumor removal using intra-operative MRI.* Neurological Research 25(1):9–12, 2003. DOI 10.1179/016164103101200923. Serial intraoperative MRI, n=6; chỉ hỗ trợ mức stress 25 mm.

@@ -230,3 +230,41 @@ Context: the deep-research report
   - Use here (EXP-2026-010, 2026-11-30): paired MAE against one real outcome favours a flat, median-like fill, so it
     cannot credit a renderer over the scaffold. This is an extrapolation from natural-image restoration to this task,
     not a result on MRI.
+
+
+## 2026-12-05 — Literature scale for the TEXT3D displacement pilot
+
+Codex verified the primary abstracts and the specified Chen full-text sections on 2026-12-05. Use in
+EXP-2026-014-A1-TEXT3D-PILOT is **conceptual adaptation of amplitude scale**, not reproduction or a calibrated
+PRE-tumor-centre to early-POST-cavity-centre prior. These studies require intra/postoperative measurements;
+those measurements are unavailable in our PRE-only deployment. No source code/weights were installed or used.
+
+- Dumpuri P, Thompson RC, Cao A, Ding S, Garg I, Dawant BM, Miga MI. *A fast and efficient method to compensate
+  for brain shift for tumor resection therapies measured between preoperative and postoperative tomograms.*
+  IEEE Trans Biomed Eng 2010;57(6):1285–1296. DOI 10.1109/TBME.2009.2039643. **Abs**.
+  [Primary abstract](https://pubmed.ncbi.nlm.nih.gov/20172796/).
+  - Eight patients; corresponding surface/subsurface measurements between preoperative and immediate
+    postoperative tomograms. Reported subsurface shift 3.1±0.6 mm is a tissue-landmark displacement, not a
+    cavity-centroid measure or individual prediction interval. Used only to justify a millimetre-scale sweep.
+- Chen I, Coffey AM, Ding S, Dumpuri P, Dawant BM, Thompson RC, Miga MI. *Intraoperative Brain Shift
+  Compensation: Accounting for Dural Septa.* IEEE Trans Biomed Eng 2011;58(3):499–508.
+  DOI 10.1109/TBME.2010.2093896. **FT**, Table II and timing/cohort discussion checked.
+  [Primary manuscript](https://pmc.ncbi.nlm.nih.gov/articles/PMC3864010/).
+  - Seven intraoperative cases; Table II also includes five PRE/POST MRI comparisons from the earlier Dumpuri
+    study, not five independent new validations. POST MRI was acquired a day or two after surgery. The five
+    mean surface shifts are 8.2/9.2/5.4/5.3/5.3 mm; maxima 12.2/11.6/7.0/6.8/7.1 mm. Do not pool these cohorts
+    or treat surface motion as our cavity-anchor outcome.
+- Nimsky C, Ganslandt O, Cerny S, Hastreiter P, Greiner G, Fahlbusch R. *Quantification of, visualization of,
+  and compensation for brain shift using intraoperative magnetic resonance imaging.* Neurosurgery
+  2000;47(5):1070–1079. DOI 10.1097/00006123-200011000-00008. **Abs**.
+  [Primary abstract](https://pubmed.ncbi.nlm.nih.gov/11063099/).
+  - Sixty-four patients, pre/intraoperative 0.2-T MRI aligned rigidly. Cortical displacement reached 24 mm;
+    deep tumor-margin displacement exceeded 3 mm in 66% of cases. Supports an upper engineering stress scale,
+    not the prevalence of a given early-postoperative displacement or a general superficial-GBM claim.
+- Trantakis C, Tittgemeyer M, Schneider JP, Lindner D, Winkler D, Strauss G, Meixensberger J.
+  *Investigation of time-dependency of intracranial brain shift and its relation to the extent of tumor removal
+  using intra-operative MRI.* Neurol Res 2003;25(1):9–12. DOI 10.1179/016164103101200923. **Abs**.
+  [Primary abstract](https://pubmed.ncbi.nlm.nih.gov/12564118/).
+  - Six intracranial-tumor cases, serial intraoperative T1w 3D MRI on an open 0.5-T scanner; reported maximum
+    shift up to 25 mm. Supports a stress scenario only. Does not provide an early-POST GBM cavity-centre
+    distribution, a confidence interval, or a patient-specific direction available before surgery.

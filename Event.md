@@ -1924,3 +1924,34 @@ after run r1.
 - Read primary brain-shift literature and exact A1/code/config contracts. Proposed numerical sweep0/3/6/10mm, stress15/20/25mm, optional30mm geometry extrapolation. These are engineering commands, not a pooled confidence interval or a validated RHUH cavity-centre prior. Preserve free MRI-mask generation, q1 for the position test,5mm margin, fixed original-K fill and commonF/crop/noise; broader RC may contain gray contents.
 - Plan separates compiler/geometry validation, target/model preflight, matched H11/H12 training and held-out control evaluation. Random literature displacements cannot label unchanged realPOST targets. Historical A1 representation STOP remains; no new training is implicitly authorized by this plan. Independent review requires full family z extent for3D centre metrics, common input-defined denominators with failed outputs counted, and distinguishes opposite counterfactual commands from wrong conditions in paired-loss diagnostics.
 - Changed documentation only. No model code, config, notebook, data, labels, split or completed run changed; no new tests, patient processing, fitting, training or generation ran. Existing centroid smoke is not validation of this proposal. Next:review/freeze the new card, then implementP0/P1; resolveP2 dependency before GPU training.
+
+
+## 2026-12-05 - Verified external comments on the TEXT3D pilot plan
+
+- Researcher requested verification and selective plan corrections, not model implementation. Independently
+  recomputed template clipping on 24 TRAIN + 3 RHUH DEV PRE masks/support: 486 direction rows, 1,458 direct-helper
+  versus sparse-voxel assertions PASS in 72.01 s; all 27 NPZ hashes match sidecars. No MRI intensity decoding,
+  GPU, training, generation, test access, raw-image/curated-label/split/checkpoint or completed-run edits.
+- At +/-10 mm, 15/24 TRAIN fail at least one axis; S-only fails 10/24. At 6/3 mm any-axis failures are 7/24 and
+  1/24, but S-only failures are 4/24 and 0/24. D2 selection is positive T16 then negative T15. Symmetric S10
+  retains only 1/3 RHUH DEV, so the prior >=6/7 design could not pass even with all four LUMIERE cases eligible.
+  These are input-support feasibility measurements, not a clinical cavity/brain-shift metric or model benefit CI.
+- Plan correction chooses symmetric pairs when feasible, otherwise zero plus the sole feasible sign, entirely
+  before outputs and common to H11/H12. Keep the 5% support gate and >=3 mm response floor; report pair types
+  separately. PRE intensity foreground is not a verified pial surface. Three RHUH DEV now pass S10 template
+  clipping in at least one direction; complete crop/latent/LUMIERE eligibility remains unverified.
+- Confirmed p is truncated to PRE core+2 mm and A1 target compatibility can conflict with translated R. Require
+  the full 24-TRAIN anchor/ID3/p audit and parent target/representation amendment before P3; this audit is not
+  completed by the clipping check. Union envelopes do not create positive supervision; no target/loss was changed.
+- Corrected t501 interpretation: EXP010 recorded zero decoded cavity share in the core in 20/21 runs, not proof
+  of empty whole-volume masks or a causal inevitability for H12. Added a bounded full-sampler TRAIN preflight
+  and separately frozen joint981 fallback; no existing mask981/image501 API is claimed. H11 remains the expected
+  no-response control. POST-only shift augmentation is not adopted as a valid real-pair transformation.
+- Added explicit equal-patient estimator, patient-level exact sign check, seed11-only primary inference, MRI
+  repeat/lobe/initialization diagnostics and their limits, and cross-platform canonical UTF-8 LF hashes. Appended
+  four verified primary brain-shift references to the citation ledger and named the isolated implementation branch.
+- Files changed publicly: the TEXT3D plan, citation ledger and this dated Progress/Event entry only. All findings
+  are dated commentfromcodex plan revisions, not approval of model efficacy or reopening historical parent gates.
+  Private verification is under data/qc/text3d_comment_review_20261205_r1. No production code/config/notebook change.
+- Next smallest step: freeze the corrected proposal, implement geometry/compiler fixtures and complete the TRAIN
+  target audit; keep long GPU training blocked until parent supervision/representation and sampler preflight pass.
