@@ -1463,3 +1463,18 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   R0/Rdelta/missed/ID3layers. Renderer checked150full3Dcounts and163hashes;14T12/T13NIfTI exports preserve
   exact arrays/affine/mm. Root directly viewed6namedPNG, including zero-miss and NAcontrols. These checks
   establish display/source integrity only; they do not validate C_ref as fullcavitytruth or scaffold correctness.
+
+
+## 2026-12-05 - Clarify command control versus patient-specific displacement prior
+
+- Researcher correctly separated supplied-command control from a learned PRE-only patient displacement prior.
+  P1 validates deterministic text/schema-to-RAS-to-R/SDF geometry only; neural MSF response and a PRE-only
+  displacement prior have not run/been implemented. A missing prior does not prevent a commanded-control pilot.
+- Withdraw patient-wide ineligibility interpretations from these checks. Frozen CPU report retains all24 accepted
+  TRAIN with geometry_completed=geometry_ready_patients=24 and errors0; no split/policy/cohort exclusion changed.
+  Clipping/support limitations apply to a particular command/readout; six uncertain anchors are NA for that
+  retrospective analysis. Hypothetical scenarios need not reproduce the actual historical POST outcome.
+- Real supervised TRAIN pairs still require a coherent condition/target definition; this is distinct from
+  hypothetical inference and does not authorize fitting patient geometry to old p. Plan18 records this distinction.
+- Added private INTERPRETATION_vi_r2.md, explicitly superseding the interpretation of the earlier prose while
+  preserving original reports/metrics/points. No source, model, threshold, role or training change; no GPU required.

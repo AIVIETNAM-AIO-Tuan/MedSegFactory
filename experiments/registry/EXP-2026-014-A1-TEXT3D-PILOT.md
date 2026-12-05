@@ -34,6 +34,9 @@ Hai câu hỏi phải chấm riêng:
 
 **Pilot này trả lời câu 1.** Dải y văn chỉ cho các kịch bản thử. Học prior theo bệnh nhân là bước sau, không được coi là đã giải quyết nhờ câu lệnh text.
 
+> #commentfromcodex: 2026-12-05 — **Sửa phạm vi kết luận theo phản biện của người nghiên cứu.** P1 hiện chỉ kiểm text/schema được cung cấp → vector RAS → R/SDF. Chưa chạy kiểm đáp ứng sinh MRI/mask của MSF và chưa học prior từ PRE để chọn độ dời riêng cho bệnh nhân mới. Không được suy từ các minh họa này rằng một bệnh nhân “không đủ điều kiện”. Một lệnh vượt clipping/support chỉ không hợp lệ cho lệnh hoặc phép đo cụ thể; một điểm POST chưa chắc chỉ làm phân tích anchor đó NA. Roster vẫn giữ nguyên 24 ca, không đổi split/policy. Kịch bản giả định khác POST thật không phải lý do loại bệnh nhân khỏi inference. Thiếu prior PRE-only không chặn phép thử điều khiển bằng lệnh đã cho.
+
+
 ## 2. Thiết kế hình thái được kế thừa, không thiết kế lại
 
 Nguồn chính là [EXP-2026-014-A1](EXP-2026-014-A1.md), nhất là §3–6, bản đóng băng trong `configs/experiments/EXP-2026-014-A1.json`, cùng cập nhật ontology RC ngày 05/12 trong [CREF](EXP-2026-014-A1-CREF.md). Header A1 cũ còn ghi draft; trạng thái phê duyệt triển khai nằm trong config và các quyết định sau đó. Không sửa lịch sử này.
@@ -243,6 +246,9 @@ Fallback dự kiến là **recipe riêng**, chỉ sau khi loại lỗi target/wi
 | **P4a-3D — xác nhận đủ dải z** | Ca đầu D2 là **T16 positive-first**. Full family z + halo, seed 11, zero và lệnh S10 khả thi: hiện 0/+10S, 2 arms => **4 output**. Sau pass mới chạy các dấu 6 mm đã đủ điều kiện, thêm tối đa 4 output. | Common extent/validity. Nếu không còn cặp khả thi thì input-ineligible, không đổi sang T15 theo kết quả; sửa protocol cần amendment. Profile một cặp full inference trước P4b. |
 | **P4b — DEV, model đã khóa** | Roster gốc dự kiến 3 RHUH + 4 LUMIERE, không fit DEV. q1, flag 0, seed 11; full z-family + halo. Bắt đầu S10, dùng §4.4 và sinh zero + các dấu đủ điều kiện. Clip hiện tại cần 14 RHUH output; LUMIERE tối đa 24 => **trần 38 output** trước exclusions khác. Chỉ sau pass mới mở R/A, seeds 22/33. | Khóa eligible set trước output; ghi symmetric/one-sided riêng. Có <6 dev với ít nhất 1 eligible axis hoặc thiếu một cohort => INCONCLUSIVE theo A1. Chưa xác nhận 4 LUMIERE; không lấy test để đủ số. |
 | **P5 — ghép hình thái** | Sau khi đã hiểu phản ứng dịch ở q1, ghép lại q=.65/1/1.32 và flag 0/1 theo A1, giữ cùng F/crop/noise trong family mới. | Chỉ kiểm tương tác, không coi q là mức sụp đã học. Có xung đột => giữ kết quả q1 và mở card riêng. |
+
+
+> #commentfromcodex: 2026-12-05 — **Sửa phạm vi kết luận theo phản biện của người nghiên cứu.** P1 hiện chỉ kiểm text/schema được cung cấp → vector RAS → R/SDF. Chưa chạy kiểm đáp ứng sinh MRI/mask của MSF và chưa học prior từ PRE để chọn độ dời riêng cho bệnh nhân mới. Không được suy từ các minh họa này rằng một bệnh nhân “không đủ điều kiện”. Một lệnh vượt clipping/support chỉ không hợp lệ cho lệnh hoặc phép đo cụ thể; một điểm POST chưa chắc chỉ làm phân tích anchor đó NA. Roster vẫn giữ nguyên 24 ca, không đổi split/policy. Kịch bản giả định khác POST thật không phải lý do loại bệnh nhân khỏi inference. Thiếu prior PRE-only không chặn phép thử điều khiển bằng lệnh đã cho.
 
 T03/T12 được xem nhiều lần để thiết kế nên là ca minh họa/phân tích lỗi, không chứng minh generalization. K1 có thể đã thấy các TRAIN case; không gọi một TRAIN overlay “unseen patient” dù không dùng trong 100 update diagnostic. Test thật và 8 LUMIERE test tiếp tục khóa.
 
@@ -482,3 +488,27 @@ Code và CLI ở nhánh `codex/geometry-signal`; mọi logic audit nằm trong `
 - **Bước tiếp.** Sửa hợp đồng supervision cavity theo mục tiêu mới và kiểm tra representation tương ứng. Không buộc R mới chứa 100% p cũ để được nghiên cứu tiếp. Đồng thời, bỏ một check không tự làm target cũ hoặc scaffold mới đúng; thay target/loss/recipe cần amendment trước run mới. P2 chưa chạy, không xóa hoặc đổi số của run cũ.
 
 Ảnh bổ sung ở `data/RHUH-GBM/qc/text3d_p1_overlays_20261205_r1/`: POST thật sạch, C_ref cũ riêng, R0/R_delta và các voxel C_ref cũ bị rơi trên cùng tọa độ. Có lát đi qua voxel bị rơi để thấy được ba voxel của T12. Ảnh minh họa phép đo đã khóa; không tạo ground truth hoặc chỉnh lại điểm. Gallery chỉ hiển thị điểm trước đây thiếu bằng chứng trực quan cho nhận định containment.
+
+
+## 18. Phân biệt điều khiển theo lệnh và prior theo bệnh nhân — 05/12/2026
+
+> #commentfromcodex: 2026-12-05 — **Đính chính phạm vi P1, không đổi số đo hoặc thực hiện training mới.** Người nghiên cứu chỉ ra rằng minh họa điều khiển không đồng nghĩa đã tổng quát hóa quy luật dịch chuyển cho từng ca. Nhận xét đúng; rút mọi cách diễn giải từ P1 thành kết luận bệnh nhân không đủ điều kiện.
+
+| Câu hỏi | Trạng thái thực tế |
+|---|---|
+| Text/schema đã cho có được chuyển đúng thành delta và R/SDF không? | Đã kiểm CPU. Đây là bộ dựng điều kiện có quy tắc, không phải CLIP tự học mm. |
+| MSF có sinh MRI và mask đáp ứng điều kiện đó không? | Chưa chạy P2–P5; chưa có bằng chứng neural control từ lượt này. |
+| Chỉ có PRE, hệ thống có tự chọn được hướng và biên độ hợp lý cho bệnh nhân mới không? | Chưa triển khai/học/đánh giá prior đó. Đây là câu hỏi riêng, theo§1. |
+
+Cohort vẫn là 24 accepted TRAIN với split/policy đã khóa. CPU report ghi intended/selected/completed/geometry_ready đều24 và errors0. Không có quyết định loại thêm bệnh nhân do P1. Kết quả “5/24” chỉ là các check hợp đồng target cũ theo§17, không phải số ca dùng được cho mọi thí nghiệm.
+
+Phân biệt đơn vị của nhận định:
+
+- **Lệnh cụ thể:** ví dụ +6mm theo S bị clipping ở T03/T10/T11 theo support và quy tắc hiện tại. Ghi lệnh đó không hợp lệ trong cấu hình này; không suy ra toàn bệnh nhân không dùng được. Giữ các lệnh khả thi khác và toàn bộ ca trong report.
+- **Phân tích cụ thể:** sáu điểm TRAIN chưa chắc khiến delta_train theo cách đặt điểm đó chưa đo được. Không biến NA của phép đo thành loại ca khỏi thí nghiệm hình học hoặc suy luận kịch bản.
+- **Cặp train có supervision:** khi dùng POST thật làm target, condition đi cùng phải có định nghĩa phù hợp với target và provenance rõ. Đây là yêu cầu của cặp train; không biến mọi kịch bản giả định khác outcome thật thành sai.
+- **Suy luận giả định:** người dùng chọn lệnh, mô hình cần thể hiện đúng lệnh và giữ anatomy theo giới hạn đã khai báo. Không yêu cầu nó tái tạo outcome thực tế đã xảy ra. Prior PRE-only chưa có không làm bài toán điều khiển theo lệnh mất ý nghĩa.
+
+Bước neural tiếp theo của pilot là kiểm MSF đáp ứng các điều kiện được cung cấp; học prior bệnh nhân không phải điều kiện phải hoàn tất trước phép thử này. Vấn đề supervision/representation được giải quyết theo đúng vai trò của nó, không dùng phép khớp C_ref cũ hoặc độ giống outcome thật để đánh tráo thành đánh giá generalization theo bệnh nhân.
+
+Bản giải thích thay thế cho cách đọc báo cáo cũ: `data/RHUH-GBM/qc/text3d_p1_20261205_r1_delivery/INTERPRETATION_vi_r2.md`. Bản v1 và các record đo được giữ nguyên để truy vết.
