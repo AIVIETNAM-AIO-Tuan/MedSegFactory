@@ -6,6 +6,7 @@ merely clearing the flag would accidentally reuse the preceding attention.
 This module does not load weights, construct mask latents, or decode labels.
 """
 
+import hashlib
 import math
 import operator
 
@@ -175,16 +176,84 @@ def image_only_training_loss(unet, noise_scheduler, *, clean_image, z_pre, m_pre
     return {"loss": loss, "image_mse": image_mse.detach()}
 
 
+def _image_tv(settings, region):
+    """Build the existing TVStep on validated full-Z image-only support."""
+    if settings is None:
+        return None, None
+    if not isinstance(settings, dict):
+        raise TypeError("tv must be None or a TVStep settings dictionary")
+    required = {"cells", "edges", "sigma", "lam", "solver"}
+    if not required.issubset(settings) or set(settings) - required - {"h0_mm", "dz_mm"}:
+        raise ValueError("TV settings need cells, edges, sigma, lam, solver and optional h0_mm/dz_mm")
+    cells, edges = (torch.as_tensor(settings[key]).detach().cpu().clone() for key in ("cells", "edges"))
+    shape = (region.shape[0], *region.shape[2:])
+    if cells.dtype != torch.bool or tuple(cells.shape) != shape:
+        raise ValueError(f"TV cells must be boolean full-Z support shaped {shape}")
+    if edges.dtype != torch.bool or tuple(edges.shape) != (max(shape[0]-1, 0), *shape[1:]):
+        raise ValueError("TV edges must be boolean [L-1,h,w] on the full sequence")
+    if bool((cells & ~region.detach().cpu()[:, 0]).any()):
+        raise ValueError("TV cells must stay inside the image edit region")
+    if bool((edges & ~(cells[1:] & cells[:-1])).any()):
+        raise ValueError("TV edges must join adjacent eligible cells only")
+    scale = torch.as_tensor(settings["sigma"], dtype=torch.float32)
+    if scale.shape != (4,) or not bool(torch.isfinite(scale).all() and (scale > 0).all()):
+        raise ValueError("TV sigma must contain four finite positive image-channel scales")
+    lam, h0, dz = (float(settings.get(key, 1.0)) for key in ("lam", "h0_mm", "dz_mm"))
+    if not all(math.isfinite(value) and value > 0 for value in (lam, h0, dz)):
+        raise ValueError("TV lambda and physical spacing factors must be finite and positive")
+    solver = settings["solver"]
+    if not isinstance(solver, dict) or set(solver) != {"tau", "sigma", "theta", "max_iterations", "tolerance"}:
+        raise ValueError("TV solver must specify tau, sigma, theta, max_iterations and tolerance")
+    solver = dict(solver)
+    if (any(not math.isfinite(float(solver[key])) or float(solver[key]) <= 0
+            for key in ("tau", "sigma", "tolerance"))
+            or not math.isfinite(float(solver["theta"])) or not 0 <= float(solver["theta"]) <= 1):
+        raise ValueError("TV solver step sizes/tolerance must be positive finite; theta must be in [0,1]")
+    if isinstance(solver["max_iterations"], bool) or operator.index(solver["max_iterations"]) < 1:
+        raise ValueError("TV solver max_iterations must be a positive integer")
+    solver["max_iterations"] = operator.index(solver["max_iterations"])
+    for key in ("tau", "sigma", "theta", "tolerance"):
+        solver[key] = float(solver[key])
+    from .z_regularization import TVStep
+
+    step = TVStep(cells, edges, scale.tolist(), lam, solver=solver, h0_mm=h0, dz_mm=dz)
+    support_hashes = {}
+    for key, value in (("cells_sha256", cells), ("edges_sha256", edges)):
+        array = value.numpy()
+        support_hashes[key] = hashlib.sha256(str((array.dtype.str, array.shape)).encode() + array.tobytes()).hexdigest()
+    parameters = {"lam": lam, "sigma": scale.tolist(), "solver": solver, "h0_mm": h0, "dz_mm": dz,
+                  "cells": int(cells.sum()), "edges": int(edges.sum()), "shape_lhw": list(shape),
+                  **support_hashes,
+                  "position": "full_Z_after_CFG_before_DDIM", "mask_rows": 0}
+    return step, parameters
+
+
+def _tv_record(step, parameters, error=None, timestep=None):
+    summary = dict(step.summary())
+    record = {**parameters, "steps": list(step.log), "summary": summary,
+              "status": "NO_TV_EDGES" if parameters["edges"] == 0 else "SOLVED"}
+    if error is not None:
+        record["status"] = "FAILED"
+        record["error"] = {"t": int(timestep), "type": type(error).__name__, "message": str(error)}
+        summary["failed_steps"] = max(1, summary["failed_steps"])
+        summary["failure_timestep"] = int(timestep)
+    return record
+
+
 @torch.no_grad()
 def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit_region,
                       embeddings_cond, embeddings_uncond, start_timestep=501,
-                      num_inference_steps=50, guidance_scale=7.5, batch_size=2):
+                      num_inference_steps=50, guidance_scale=7.5, batch_size=2, tv=None):
     """Image-only sequence DDIM: one scheduler step per timestep, 2B CFG rows.
 
     source/noise have [L,4,h,w]; edit_region is boolean [L,1,h,w]. z_pre sets
     the device and conditional embeddings set the latent dtype, matching the
     historical sampler. Only noisy image latents are scaled; clean PRE/SDF
     conditions are concatenated afterward. No mask half-batch is constructed.
+    Optional tv settings construct the existing TVStep for one full-Z epsilon
+    correction after CFG and before DDIM. None keeps the historical OFF path.
+    Solver failures propagate with tv_log/tv_summary/tv_record attached so the
+    caller can save failure evidence without an OFF fallback or fake output.
     """
     assert_image_only(unet)
     length, height, width = _conditions(z_pre, m_pre, sdf)
@@ -210,6 +279,7 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
     conditional, unconditional = [value.to(device=device, dtype=dtype)
                                   for value in (embeddings_cond, embeddings_uncond)]
     region = edit_region.to(device=device)
+    tv_step, tv_parameters = _image_tv(tv, region)
     if start_timestep is not None:
         if isinstance(start_timestep, bool):
             raise TypeError("start_timestep must be an integer scheduler timestep or None")
@@ -234,6 +304,17 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
             cond, uncond = predicted.chunk(2)
             predictions.append(uncond + guidance_scale * (cond - uncond))
         epsilon = torch.cat(predictions)
+        if tv_step is not None:
+            try:
+                epsilon, _ = tv_step.step(latents, epsilon, timestep, scheduler)
+                if tuple(epsilon.shape) != tuple(latents.shape) or not bool(torch.isfinite(epsilon).all()):
+                    raise FloatingPointError("Image-only z-TV produced invalid or non-finite epsilon")
+            except Exception as error:
+                # Preserve solver evidence, including arithmetic/OOM failures;
+                # the original exception is raised, never converted to OFF.
+                record = _tv_record(tv_step, tv_parameters, error, timestep)
+                error.tv_log, error.tv_summary, error.tv_record = record["steps"], record["summary"], record
+                raise
         latents = scheduler.step(epsilon, timestep, latents, **step_kwargs, return_dict=False)[0]
         if not bool(torch.isfinite(latents).all()):
             raise FloatingPointError(f"Image-only sampling produced non-finite latents at {int(timestep)}")
@@ -245,5 +326,7 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
                 "configured_inference_steps": num_inference_steps, "schedule_prefix_skipped": offset,
                 "actual_denoising_steps": len(timesteps), "timesteps": [int(t) for t in timesteps],
                 "guidance_scale": float(guidance_scale), "same_noise_source_anchoring": True,
-                "z_tv": False, "outside_region_max_abs": outside_max}
+                "z_tv": tv_step is not None, "outside_region_max_abs": outside_max}
+    if tv_step is not None:
+        metadata["tv"] = _tv_record(tv_step, tv_parameters)
     return latents, metadata

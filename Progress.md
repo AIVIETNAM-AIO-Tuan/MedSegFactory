@@ -1617,3 +1617,24 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   bitidenticalGPUconditions. TwoTRAINcases/oneinference seed only, noCI/clinicalPROMOTE/generalizationclaim.
 - NewGPUtraining/fullcheckpoint/actualColabPython3.13run NOTRUN. Next: runimage_only_r1 and inspectraw
   editedMRI againstfill/H12 before attributing failure to maskcoupling or changingarchitectureagain.
+
+## 2026-12-06 - Saved I12 checkpoint: z-TV OFF/ON comparison
+
+- Researcher approved adding z-TV to the image-only notebook. Added a separate generation-only comparison;
+  original I12 training settings and OFF path stay unchanged. RUN_TRAINING=False reuses a completed step500
+  checkpoint locally or from Drive; parent weights/config/source hashes are checked, old runs remain immutable.
+- Eight fresh outputs: T16/T15 x zero/requested x OFF/ON, same checkpoint, PRE/SDF/text and seed11/rho0.9.
+  Existing TVStep corrects predicted-clean image latents after full-Z CFG and before every DDIM step.
+  Lambda0.025, existing1000-iteration/gap1e-4 solver; PRE-only equal-patient scale from all24 frozen TRAIN.
+  Support follows eroded scenario R_valid inside PRE support/coverage and weight1, never legacy C_ref or POST.
+- MRI-only raw/composed NIfTI, support/solver records, source/input hashes, embedded three-plane OFF/ON gallery,
+  descriptive MAE/SSIM and inherited roughness/detail readouts. No mask/Dice fabrication, noedges give effectNA,
+  solver failure persists its logs and cannot silently become OFF. POST read only after generation for review.
+- Shared Drive inventory, local-parent reuse, grouped outputs; no quota/probe, no optimizer or POST feature cache.
+  New output path EXP-2026-014/image_only_ztv/<TV_RUN_TAG>; no fixed GPU model metadata.
+- Verification:88 CPU tests PASS (80 regression/model/runner/launcher in63.35s;8 reviewer in53.27s), RuffPASS.
+  Actual TV solves and historical OFF arithmetic parity;8-output export->review phantom with mocked neural/scale
+  execution, geometry/source/solver bindings, noedgeNA, failure persistence, no-retrain and parentimmutability.
+  Phantom gallery visually checked. Private tests archived in data/_runtime/image_only_tv_tests_20261206_r1.tar.gz;
+  root80test JUnit image_only_tv_regression_20261206.xml; review8test evidence is toolstdout, not a JUnit file.
+  Actual GPU synthesis/quality improvement remains NOT RUN; two TRAIN patients/one seed cannot establish realism.

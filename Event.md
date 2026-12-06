@@ -2184,3 +2184,15 @@ after run r1.
   bitidenticalGPUconditions. TwoTRAINcases/oneinference seed only, noCI/clinicalPROMOTE/generalizationclaim.
 - NewGPUtraining/fullcheckpoint/actualColabPython3.13run NOTRUN. Next: runimage_only_r1 and inspectraw
   editedMRI againstfill/H12 before attributing failure to maskcoupling or changingarchitectureagain.
+
+## 2026-12-06 - Approved z-TV inference extension of image-only I12
+
+- User approved adding z-TV after asking whether the image-only notebook included it. Preserve the original
+  mask/JCA-removal training ablation; test smoothing separately from one saved I12 step500 checkpoint, no retraining.
+- Freeze weaker previous lambda0.025, same EXP013 solver, TRAIN-PRE-only scale, eroded scenario-envelope support.
+  Fresh OFF/ON share commands, PRE, SDF, weights, noise and seed. Old completed runs are never modified.
+- No-edge and solver-failure outputs cannot count as smoothing improvement. Keep raw/composed separate and
+  inspect in-plane detail alongside Z roughness. Descriptive MAE/SSIM only; no output mask, no Dice or clinical claim.
+- Notebook can skip training and load the parent run from Drive. No local GPU work authorized or performed.
+- 88 focused CPU tests PASS and Ruff PASS; the export-to-review phantom was visually checked. Independent review
+  found READY/SOLVED/no-edge status distinctions, corrected before delivery. No patient-quality or PROMOTE claim.

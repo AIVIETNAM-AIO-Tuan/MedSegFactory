@@ -297,7 +297,7 @@ class ImageSampler:
 
     @torch.no_grad()
     def run(self, unet, scheduler, *, sdf, flag, seed, rho, t_start, num_inference_steps,
-            guidance_scale, batch):
+            guidance_scale, batch, tv=None):
         from .text3d_image_only_model import sample_image_only
 
         ref = next(unet.parameters()); n = len(self.z_pre)
@@ -307,7 +307,7 @@ class ImageSampler:
             m_pre=self.m_pre, sdf=torch.as_tensor(sdf), noise=self.noise(seed, rho), edit_region=self.edit_region,
             embeddings_cond=expand(SC.global_prompts(flag)[0]), embeddings_uncond=expand(""),
             start_timestep=t_start, num_inference_steps=num_inference_steps,
-            guidance_scale=guidance_scale, batch_size=batch)
+            guidance_scale=guidance_scale, batch_size=batch, tv=tv)
         images = np.concatenate([decode_images(self.vae, latents[start:start+batch])
                                  for start in range(0, n, batch)])
         if not np.isfinite(images).all():

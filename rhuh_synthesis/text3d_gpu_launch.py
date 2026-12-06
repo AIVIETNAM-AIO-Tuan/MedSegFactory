@@ -131,7 +131,7 @@ def load_gpu_models(cfg, k1_record, k1_path, *, say=print):
             raise ValueError(f"The author UNet checkpoint has incompatible keys: {report}")
         return unet
 
-    say("Loading frozen VAE and CLIP; then the main run will build one shared TRAIN cache")
+    say("Loading frozen VAE and CLIP")
     vae = AutoencoderKL.from_pretrained(model["sd_repo"], subfolder="vae").to("cuda").eval().requires_grad_(False)
     encoder = CLIPTextModel.from_pretrained(
         model["sd_repo"], subfolder="text_encoder").to("cuda").eval().requires_grad_(False)

@@ -52,7 +52,25 @@ Tests must cover actual tiny vendored UNet forward/backward with odd/single-imag
 
 Stop and save evidence on nonfinite loss/gradients, incompatible checkpoints or altered split/source hashes. Do not silently reduce steps, substitute a different model, skip cases, change shape/geometry, or overwrite an existing run. Drive publication failures leave local files pending and visible; they do not silently erase training results. Missing old r3 outputs permit a self-contained I12 run but its report must state that the historical paired comparison is unavailable.
 
-## Run evidence
+## Amendment 2026-12-06: paired z-TV inference comparison
+
+Researcher approved adding z-TV to this notebook after the image-only ablation was delivered. The original I12 training recipe and OFF sampler remain unchanged. This amendment adds a **generation-only** comparison from one saved I12 step500 checkpoint; it must not retrain I12 or overwrite its run.
+
+- Hypothesis: in-loop z-TV reduces inter-slice variation in the edited MRI. Null: it gives no useful reduction or only blurs tissue/rET. It is not proposed as a proven remedy for the gray-region appearance failure.
+- Generate OFF and ON anew in the same runtime for T16/T15, zero/requested, seed11: eight planned outputs. Each pair uses identical checkpoint, source, PRE conditions, SDF, text, AR(1) rho0.9 innovations and DDIM suffix. Reuse the parent's saved command/config, not newly edited notebook text.
+- Reuse EXP-2026-013's float32 TVStep/TV proximal solver on the full image-latent Z sequence after CFG epsilon prediction and before every DDIM step. No mask stream. Freeze lambda=0.025 (the weaker previous grid value), tau=sigma=0.24, theta=1, tolerance=1e-4, cap1000. This is an engineering setting, not a clinically validated optimum.
+- Calibrate four channel scales once from the same24 frozen TRAIN **PRE** images only, using the existing equal-patient IQR/1.349 rule, seed20261203, up to4096 cells/patient, floor0.001. Save scale and source hashes; no POST, validation or test fitting. Frozen VAE encoding is inference, not retraining.
+- TV support follows the **requested intervention envelope R_valid**, eroded1mm, intersected with PRE support/crop coverage and edit weight1. A latent cell requires all8x8 pixels eligible; edges join consecutive1mm slices only. This adapts the old core-only support to the displaced scenario and does not require containing legacy C_ref. No POST-derived cavity/rET protection is available. This limitation makes the detail/bright-structure check mandatory.
+- Save OFF/ON raw and composed NIfTI separately, support/edge counts, solver logs and input hashes. No eligible edges means NO_TV_EDGES (no smoothing performed), not evidence of improvement. A nonconvergent solve fails that output with its logs; never silently return OFF under an ON label.
+- Show PRE, POST, fill, OFF/ON raw and OFF/ON composed on the same three physical planes. Report the existing descriptive MAE/SSIM, paired changes, Z roughness and in-plane detail on one fixed common ROI; denominators/NA reasons explicit. Dice remains NA because I12 has no generated labels. Outside-edit composition tolerance remains1e-6.
+- Acceptance is technical completion with matched inputs, finite geometry-valid outputs and preservation; quality remains a two-TRAIN-patient, one-seed diagnostic. A reduction in Z roughness accompanied by lost in-plane detail/bright structure is not a success. No held-out claim or promotion and no strength selection from these two cases.
+- Notebook supports skipping training and loading an existing I12 run from Drive into a new immutable TV_RUN_TAG. Shared Drive inventory, grouped publication, no capacity checks. CPU fixture tests before delivery; actual GPU synthesis is for the user's Colab.
+
+> #commentfromcodex: 2026-12-06 — Approved extension, not a measured improvement: OFF is kept as the original image-only ablation; ON tests smoothing separately with the same learned weights. TV cannot establish cavity/rET realism or replace visual inspection.
+
+Verification of this amendment: **88 CPU tests PASS** (80 regression/model/runner/launcher tests in63.35s; 8 review tests in53.27s), Ruff PASS. The OFF sampler matches the unchanged historical sampler's image arithmetic on fixtures. Actual TV proximal solves, full-Z CFG-to-TV-to-DDIM ordering, support-local changes, outside anchoring, cap failures and no-edge identity are covered. The actual eight-output family/support/NIfTI/export producer-to-reader path was exercised with mocked neural/calibration execution; its phantom gallery was visually checked. This is not eight patient generations. Review caught and corrected the distinction between prepared support READY, solved TV SOLVED and no-edge internal/outer statuses. Saved-checkpoint loading, parent immutability and no-training execution are covered. No Colab GPU synthesis or measured patient-quality improvement was run here.
+
+## Original image-only implementation evidence
 
 > #commentfromcodex: 2026-12-06 — Implementation verified on CPU fixtures, not a synthesis-quality result. Five new Python modules implement image-only conversion/loss/sampling, MRI-only caching, training/export, Colab launch and CPU review. The notebook is a thin caller. No historical model code, dataset, split, completed run or executed notebook was changed.
 

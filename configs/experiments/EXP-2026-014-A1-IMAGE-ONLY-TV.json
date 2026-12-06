@@ -1,0 +1,30 @@
+{
+  "version": "text3d-image-only-tv-v1",
+  "experiment": "EXP-2026-014-A1-IMAGE-ONLY",
+  "card": "experiments/registry/EXP-2026-014-A1-IMAGE-ONLY.md",
+  "scope": "PAIRED_INFERENCE_ONLY_NO_RETRAIN",
+  "variants": ["off", "on"],
+  "checkpoint_step": "500",
+  "tv": {
+    "lam": 0.025,
+    "h0_mm": 1.0,
+    "dz_mm": 1.0,
+    "erode_mm": 1.0,
+    "cell": 8,
+    "support": "scenario_R_valid_intersect_PRE_support_coverage_and_weight_one",
+    "scale": {
+      "cohort": "24_frozen_RHUH_TRAIN_PRE_only",
+      "max_cells": 4096,
+      "seed": 20261203,
+      "floor": 0.001,
+      "iqr_to_sd": 1.349
+    },
+    "solver": {"tau": 0.24, "sigma": 0.24, "theta": 1.0, "max_iterations": 1000, "tolerance": 0.0001}
+  },
+  "review": {
+    "min_voxels": 500,
+    "max_missing_coverage": 0.05,
+    "outside_composed_max": 0.000001,
+    "clinical_promotion": false
+  }
+}
