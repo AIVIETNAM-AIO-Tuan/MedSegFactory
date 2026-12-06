@@ -2196,3 +2196,19 @@ after run r1.
 - Notebook can skip training and load the parent run from Drive. No local GPU work authorized or performed.
 - 88 focused CPU tests PASS and Ruff PASS; the export-to-review phantom was visually checked. Independent review
   found READY/SOLVED/no-edge status distinctions, corrected before delivery. No patient-quality or PROMOTE claim.
+
+## 2026-12-06 - Generator diagnostics implementation decisions
+
+- Researcher approved implementing the adjusted generator-diagnostics plan. The card keeps the review markers and
+  stays outside git; this branch carries the code, config and notebook only.
+- Shared sampler change is opt-in: the default path stays bit-identical to a5e895b; an oracle initializer acts once
+  inside the edit region at the start timestep and never re-anchors POST later; CFG 1 uses the conditional epsilon
+  exactly.
+- D1 target uses a named posterior stream (one fixed sample per case), so D2 targets are reproducible.
+- Inference in fp32 with deterministic algorithms. The I12 config trains with auto_bf16_else_fp32; the precision
+  actually used is in the Drive-only training record, so a bf16/fp32 mismatch is a stated limitation.
+- D3 saves pred_original snapshots (step 1, ceil(N/2), N) plus final latents; raw edits are saved in frame space with
+  a validity NIfTI; error panels use a fixed window [0, 0.3].
+- TV run is an optional reference only, not part of the causal pairs. Parent cavity_ref tally is not recomputed.
+- Missing I12 exposure record gives UNKNOWN, never zero exposure. Partial oracle coverage is reported, not fatal.
+- No GPU, real checkpoint or neural output was run locally; no PROMOTE or quality claim.

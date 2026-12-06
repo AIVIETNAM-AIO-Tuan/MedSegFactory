@@ -1638,3 +1638,37 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   Phantom gallery visually checked. Private tests archived in data/_runtime/image_only_tv_tests_20261206_r1.tar.gz;
   root80test JUnit image_only_tv_regression_20261206.xml; review8test evidence is toolstdout, not a JUnit file.
   Actual GPU synthesis/quality improvement remains NOT RUN; two TRAIN patients/one seed cannot establish realism.
+
+## 2026-12-06 - Generator diagnostics D0-D4 for the saved I12 checkpoint: implemented, GPU not run
+
+- Researcher asked to implement the adjusted EXP-2026-014-A1-GENERATOR-DIAGNOSTICS plan ("kế hoạch đã được điều
+  chỉnh, giúp tôi hiện thực code đi"). One Colab notebook calls tested modules; no training, optimizer or weight
+  update. Parent image_only_r2 (step500), image_only_tv_r2 and K1 are read-only; new output tag
+  generator_diagnostics_r1 under EXP-2026-014/generator_diagnostics.
+- Modules generator_diagnostics_{launch,gpu,regions,exposure,parent,report}.py and tracked config
+  EXP-2026-014-A1-GENERATOR-DIAGNOSTICS.json (cases T16/T15, near/far 10 mm, D2 t 101/301/501 x seeds 11/22/33 x
+  CFG 1/7.5, D3 seed11/rho0.9/t501/50 steps, z-TV OFF, fp32).
+- Shared sampler sample_image_only gained two optional arguments: init_source replaces the start latent once,
+  inside the edit region only, before noising (anchor outside the region stays the noised PRE-family source), and
+  step_callback receives copies of latents/epsilon/pred_original from the same scheduler.step. Defaults are
+  bit-identical to a5e895b on a fixture (CFG 7.5 batch 2/1, CFG 3.0, tiny real UNet forward).
+- D0/D0a (CPU): fill rebuild check, fixed regions core / fill ramp / G = F&U&support&fill weight 0 with G near/far at
+  10 mm 3-D, POST validity with FOV/foreground/non-finite counted apart and zeros valid, TRAIN_OBSERVED SDF kept
+  apart from DEPLOYED_ZERO, partial-oracle cell mask with separate F/core denominators, K1/I12 exposure replay
+  (UNKNOWN never becomes zero). D1 codec roundtrips, D2 36 known-noise predictions + controls, D3 8 matched
+  trajectories + 2 parent replays with Q0 no-op decode and x0 snapshots, D4 summary and gallery.
+- Outputs: NIfTI with validity maps, write-once CSV/JSON, grouped Drive uploads by folder ID with server MD5,
+  local-first reuse, no quota calls.
+- CPU check of the D0 inputs on the real T16/T15 exports (aliases only, no images viewed): recipe equals parent;
+  24 sources equal bundle roster and hashes; fill rebuild exact (max abs 0); partition exact; source equals PRE in G
+  (max abs 0); G 231.3/223.9 mL = 0.789/0.809 of F inside; TRAIN_OBSERVED R inside F for both; oracle PARTIAL
+  (0.102/0.140 of edit cells missing, all in-FOV non-foreground); K1 exposure VERIFIED 24/24, 20000 draws
+  replayed; I12 exposure UNKNOWN because the I12 training record is Drive-only.
+- That check found a bug, fixed before commit: sdf_difference received slab regions and sliced them again (shape
+  error whenever the slab starts after slice 0). to_grid now refuses non-frame masks; regression test added.
+- Verification: 46 new CPU tests PASS (fake UNet/VAE, phantom, fake Drive; end-to-end prepare -> D1 -> D2 -> D3 ->
+  summary -> rerun -> finish) and 150 copied regression tests PASS (196 in 174 s); Ruff 0.17.6 PASS on the six
+  modules and the sampler file. test_colab_packages fails with the same five names here and at a5e895b
+  (pre-existing); the notebook import chain loads neither of its two uninstalled research packages.
+- NOT RUN: GPU D1-D3 with the real I12 checkpoint (researcher runs Colab). Not checked locally (Drive-only): parent
+  I12 units for D0a on real data, the I12 training record, the TV run.

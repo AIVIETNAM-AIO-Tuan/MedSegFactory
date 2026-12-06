@@ -243,7 +243,8 @@ def _tv_record(step, parameters, error=None, timestep=None):
 @torch.no_grad()
 def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit_region,
                       embeddings_cond, embeddings_uncond, start_timestep=501,
-                      num_inference_steps=50, guidance_scale=7.5, batch_size=2, tv=None):
+                      num_inference_steps=50, guidance_scale=7.5, batch_size=2, tv=None,
+                      init_source=None, step_callback=None):
     """Image-only sequence DDIM: one scheduler step per timestep, 2B CFG rows.
 
     source/noise have [L,4,h,w]; edit_region is boolean [L,1,h,w]. z_pre sets
@@ -254,11 +255,28 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
     correction after CFG and before DDIM. None keeps the historical OFF path.
     Solver failures propagate with tv_log/tv_summary/tv_record attached so the
     caller can save failure evidence without an OFF fallback or fake output.
+
+    Diagnostics only (EXP-2026-014-A1-GENERATOR-DIAGNOSTICS); the defaults keep
+    the historical path bit for bit. ``init_source`` [L,4,h,w] is the clean
+    latent noised once to the start timestep, inside ``edit_region`` only;
+    outside the region, and at every step for the anchor, ``source`` is used, so
+    ``init_source`` is never re-anchored. ``step_callback(index=, timestep=,
+    latents=, epsilon=, pred_original_sample=)`` receives detached copies per
+    executed step (1-based index): the anchored model input, the guided epsilon
+    and the ``pred_original_sample`` returned by that same ``scheduler.step``;
+    it cannot change the trajectory. guidance_scale == 1 uses the conditional
+    prediction exactly instead of uncond + 1 * (cond - uncond).
     """
     assert_image_only(unet)
     length, height, width = _conditions(z_pre, m_pre, sdf)
     for name, value in (("source", source), ("noise", noise)):
         _float4(name, value, 4, length, (height, width))
+    if init_source is not None:
+        _float4("init_source", init_source, 4, length, (height, width))
+        if start_timestep is None:
+            raise ValueError("init_source requires a start timestep; pure-noise starts have no initializer")
+    if step_callback is not None and not callable(step_callback):
+        raise TypeError("step_callback must be callable or None")
     if (not torch.is_tensor(edit_region) or edit_region.dtype != torch.bool
             or tuple(edit_region.shape) != (length, 1, height, width)):
         raise ValueError("edit_region must be boolean [L,1,h,w] on the latent grid")
@@ -287,11 +305,15 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
     scheduler.set_timesteps(num_inference_steps, device=device)
     offset = _start_index(scheduler.timesteps, start_timestep)
     timesteps = scheduler.timesteps[offset:]
+    initial = source
+    if init_source is not None:
+        initial = torch.where(region, init_source.to(device=device, dtype=dtype), source)
     latents = (noise * scheduler.init_noise_sigma if start_timestep is None
-               else _noised(scheduler, source, noise, timesteps[0]))
+               else _noised(scheduler, initial, noise, timesteps[0]))
+    del initial
     step_kwargs = _extra_step_kwargs(scheduler, None)
     chunks = [slice(start, min(start + batch_size, length)) for start in range(0, length, batch_size)]
-    for timestep in timesteps:
+    for number, timestep in enumerate(timesteps, start=1):
         latents = torch.where(region, latents, _noised(scheduler, source, noise, timestep))
         predictions = []
         for rows in chunks:
@@ -302,7 +324,7 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
             states = torch.cat([conditional[rows], unconditional[rows]])
             predicted = _prediction(unet, inputs, timestep, states, cfg_noisy.shape)
             cond, uncond = predicted.chunk(2)
-            predictions.append(uncond + guidance_scale * (cond - uncond))
+            predictions.append(cond if guidance_scale == 1 else uncond + guidance_scale * (cond - uncond))
         epsilon = torch.cat(predictions)
         if tv_step is not None:
             try:
@@ -315,7 +337,12 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
                 record = _tv_record(tv_step, tv_parameters, error, timestep)
                 error.tv_log, error.tv_summary, error.tv_record = record["steps"], record["summary"], record
                 raise
-        latents = scheduler.step(epsilon, timestep, latents, **step_kwargs, return_dict=False)[0]
+        stepped = scheduler.step(epsilon, timestep, latents, **step_kwargs, return_dict=False)
+        if step_callback is not None:
+            step_callback(index=number, timestep=int(timestep), latents=latents.detach().clone(),
+                          epsilon=epsilon.detach().clone(), pred_original_sample=stepped[1].detach().clone())
+        latents = stepped[0]
+        del stepped
         if not bool(torch.isfinite(latents).all()):
             raise FloatingPointError(f"Image-only sampling produced non-finite latents at {int(timestep)}")
     latents = torch.where(region, latents, source)
@@ -329,4 +356,10 @@ def sample_image_only(unet, scheduler, *, source, z_pre, m_pre, sdf, noise, edit
                 "z_tv": tv_step is not None, "outside_region_max_abs": outside_max}
     if tv_step is not None:
         metadata["tv"] = _tv_record(tv_step, tv_parameters)
+    if init_source is not None:
+        metadata["separate_initializer"] = "INSIDE_EDIT_REGION_ONCE_AT_START_ANCHOR_UNCHANGED"
+    if step_callback is not None:
+        metadata["step_callback"] = "READ_ONLY_PRED_ORIGINAL_SAMPLE_FROM_SAME_SCHEDULER_STEP"
+    if guidance_scale == 1:
+        metadata["cfg1_rule"] = "CONDITIONAL_EPSILON_EXACT"
     return latents, metadata
