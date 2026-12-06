@@ -1,0 +1,106 @@
+{
+  "version": "text3d-image-only-v1",
+  "experiment": "EXP-2026-014-A1-IMAGE-ONLY",
+  "scope": "MATCHED_IMAGE_ONLY_CONTINUATION",
+  "cpu_config": "configs/experiments/EXP-2026-014-A1-TEXT3D-PILOT.json",
+  "dataset": {
+    "expected_train": 24
+  },
+  "training": {
+    "arms": [
+      "I12"
+    ],
+    "steps": 500,
+    "checkpoint_steps": [
+      250,
+      500
+    ],
+    "seed": 2026,
+    "lr": 1e-05,
+    "weight_decay": 0.01,
+    "effective_batch": 20,
+    "microbatch": 2,
+    "accumulation": 10,
+    "precision": "auto_bf16_else_fp32",
+    "positive_probability": 0.5,
+    "sampler": "patient_uniform_then_class_balanced_slice",
+    "spatial_key": "sdf",
+    "missing_spatial": "all_zero_channel_not_zero_displacement",
+    "primary_points": "19_frozen_primary_including_provisional_T16",
+    "mask_teacher": "NONE_legacy_p_only_sampling_pool",
+    "separate_overfit_steps": 0,
+    "log_every": 10,
+    "image_loss_weight": 0.5
+  },
+  "geometry": {
+    "q": 1.0,
+    "margin_mm": 5.0,
+    "sdf_clip_mm": 10.0,
+    "crop_mm": 192.0,
+    "out_px": 512,
+    "cell": 8,
+    "ramp_mm": 10.0,
+    "halo_slices": 2,
+    "max_clip_fraction": 0.05
+  },
+  "generation": {
+    "patients": {
+      "T16": {
+        "ret_flag": 1
+      },
+      "T15": {
+        "ret_flag": 0
+      }
+    },
+    "scenario_ids": [
+      "zero",
+      "requested"
+    ],
+    "seed": 11,
+    "rho": 0.9,
+    "t_start": 501,
+    "num_inference_steps": 50,
+    "guidance_scale": 7.5,
+    "batch": 2,
+    "initial_family_magnitudes_mm": [
+      3,
+      6,
+      10
+    ],
+    "path": "sequence",
+    "fixed_mask": false,
+    "command_text": {
+      "T16": "dịch lên trên 10 mm, có rET",
+      "T15": "dịch lên trên 10 mm, không rET"
+    }
+  },
+  "source": {
+    "level_f": 0.5
+  },
+  "model": {
+    "sd_repo": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+    "msf_repo": "JohnWeck/StableDiffusion",
+    "msf_file": "checkpoint-300.pth",
+    "k1_tag": "K1_r1",
+    "k1_step": 1000,
+    "mask_codec": "class_separated_rgb",
+    "h11_channels": 11,
+    "h12_channels": 12,
+    "image_only_channels": 12,
+    "joint_attention": "zero_residual_after_K1_load"
+  },
+  "claims": {
+    "patient_prior": "NOT_IMPLEMENTED",
+    "legacy_teacher_validated": false,
+    "clinical_validation": false,
+    "mask_generation": false
+  },
+  "baseline": {
+    "run_tag": "gpu_main_r3",
+    "optional": true,
+    "arms": [
+      "H11",
+      "H12"
+    ]
+  }
+}

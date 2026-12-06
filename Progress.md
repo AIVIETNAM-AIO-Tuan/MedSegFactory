@@ -1591,3 +1591,29 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Private annotated notebookgallery extracted underqc/text3d_r3_review_20261206_r1. ExecutednotebookSHA remains
   c837fb1d7c3f6860045f2896caa3b5a5bb8cf0886ab2590d923809ca0f7eef17. Root viewed3actualgeneratedcleanPNGs;
   fixedslicepreviews alone do not establish volumetricquality, clinicalacceptance or generalization.
+
+
+## 2026-12-06 - Image-only I12 diagnostic ablation prepared
+
+- Researcher authorized training only the image branch to test the recurring gray/noisy edited region.
+  New EXP-2026-014-A1-IMAGE-ONLY card/config and thin RHUH_GBM_Colab_image_only.ipynb; user runs Colab GPU.
+  Same24TRAIN, K1 warmstart, PRE/SDF/text,500steps,exposure,sources andr3sampler. No held-out data accessed.
+- I12 removes mask target/latent/rows/loss and all JCA parameterized contributions. PRE label fractions remain
+  conditions. Merely clearing dual_attention was unsafe: vendored forward reuses attn_output outside its if.
+  Verified zero-residual replacements retain the historical branch location; original model file untouched.
+- Objective0.5*imageepsilonMSE preserves the former image coefficient; rawMSE separatelylogged. MRIposterior
+  cache only; legacyweakp used onlyfor exposurecounts. No syntheticmask or fakezeroDice exported. All inference
+  inputsPRE-only; realPOST read afterward for descriptiveMAE/SSIM and visual comparison. No new z-TV/fill change.
+- Newraw/composedNIfTI+validity,3plane PRE/POST/fill/I12 comparisons, optionalr3H11/H12,CSV/embeddedHTML.
+  Source/family/hash/affine checks; invalidROI/missingbaselineNA; preservedzero-weightregion measured separately.
+  GroupedDrivewrites/sharedinventory/noquota; reuse existinglocalr3 beforedownload.250/500compactweightsDrive;
+  fulloptimizer/cachelocalsibling. UserchoosesGPU; nohardwaretypemetadatapinned.
+- Actuallyrun48focusedCPUtests PASS29.50s, RuffPASS onDiffusers0.40/Transformers5.17. ActualtinyvendoredUNet
+  B1/B3 forward/backward, strictreload, checkpointcompatibility, singleoptimizerstep, losscoefficient, finitegrad,
+  exactsamplernoise,DDIMsuffix/anchoring, actualexportproducer->CPUreview,geometry/NA,launcher/immutability.
+  Mocked500updates prove10000drawbookkeeping only; not500actualGPUsteps. Phantomfigure visuallychecked.
+- Independentreviewcaught family.json extraexports mismatch, fixed+tested. No furthermodelAPIblockerfound.
+  K1imageweightshavejoint-traininghistory; trainingRNGconsumption differs; VAEbatchdiff means no claimof
+  bitidenticalGPUconditions. TwoTRAINcases/oneinference seed only, noCI/clinicalPROMOTE/generalizationclaim.
+- NewGPUtraining/fullcheckpoint/actualColabPython3.13run NOTRUN. Next: runimage_only_r1 and inspectraw
+  editedMRI againstfill/H12 before attributing failure to maskcoupling or changingarchitectureagain.
