@@ -1,0 +1,199 @@
+{
+  "version": "generator-diagnosis-r2-v1",
+  "experiment": "EXP-2026-014-A1-GENERATOR-DIAGNOSIS-R2",
+  "card": "experiments/registry/EXP-2026-014-A1-GENERATOR-DIAGNOSIS-R2.md",
+  "scope": "TRAIN_DIAGNOSTIC_BOUNDED_UPDATES_NOT_PRODUCTION",
+  "parent": {
+    "experiment": "EXP-2026-014-A1-IMAGE-ONLY",
+    "run_tag": "image_only_r2",
+    "drive_run": ["EXP-2026-014", "image_only"],
+    "checkpoint_step": 500,
+    "tv_run_tag": "image_only_tv_r2",
+    "tv_drive_run": ["EXP-2026-014", "image_only_ztv"],
+    "tv_config": "configs/experiments/EXP-2026-014-A1-IMAGE-ONLY-TV.json",
+    "k1_drive_run": ["EXP-2026-010", "train"],
+    "r1_run_tag": "generator_diagnostics_r1",
+    "r1_drive_run": ["EXP-2026-014", "generator_diagnostics"],
+    "r1_backend_commit": "4195cf380fffd8d726623ffa46c13214284a8f2f",
+    "bundle_sha256": "76145a026134267e3cdd4c78a0121bd36466645e6ce07b0a0a1d82dbe9ab20c8"
+  },
+  "output": {
+    "drive_run": ["EXP-2026-014", "generator_diagnosis_r2"],
+    "default_run_tag": "generator_diagnosis_r2_r1"
+  },
+  "pilots": ["T16", "T15"],
+  "cohort": {
+    "train_cases": 24,
+    "salt": "EXP014-DIAG-R2-20261207|",
+    "per_group": 3,
+    "total": 6,
+    "minimum": 4,
+    "eligible_anchor_status": "PLACED",
+    "rule": "PLACED + finite primary point + readable geometry + C >= min voxels; 3 rET+ / 3 rET- by SHA256(salt + alias); pilots never; locked before P1"
+  },
+  "regions": {
+    "cell": 8,
+    "band_edges_mm": [3.0, 6.0, 12.0],
+    "f_small_margin_mm": 5.0,
+    "min_voxels": 500
+  },
+  "defaults": {
+    "seed": 11,
+    "rho": 0.9,
+    "t_start": 501,
+    "num_inference_steps": 50,
+    "expected_suffix_steps": 26,
+    "guidance": 1.0,
+    "batch": 2,
+    "z_tv": "OFF"
+  },
+  "seeds": {
+    "screen": 11,
+    "sealed": [22, 33],
+    "all": [11, 22, 33]
+  },
+  "tolerances": {
+    "known_noise_relative_l2": 1e-05,
+    "parity_relative_l2": 1e-05,
+    "parity_max_abs": 1e-05,
+    "preserve_max_abs": 1e-06,
+    "baseline_mae_min": 1e-08
+  },
+  "floor": {
+    "multiplier": 5.0,
+    "replay_arms": ["B-FP", "B-OP"],
+    "rule": "numeric_floor = 5 x |replay1 - replay2| of the same arm, inputs, seed and dtype on this runtime; numerical, not seed variation"
+  },
+  "effects": {
+    "mae_relative_reduction": 0.1,
+    "ssim3d_gain": 0.03,
+    "guard_relative_increase": 0.05,
+    "condition_outside_edit": 0.05,
+    "f_small_distinct_max_kept": 0.95
+  },
+  "p1": {
+    "quantiles": [0.2, 0.4, 0.6, 0.8],
+    "slices_per_case": 16,
+    "band_mm": 6.0,
+    "slice_salt": "EXP014-DIAG-R2-20261207|P1-SLICES|",
+    "cells": ["F-P", "O-P", "F-O", "O-O"],
+    "timesteps": [501, 301],
+    "seeds": [11, 22, 33],
+    "rho": 0.9,
+    "guidance": 1.0,
+    "iid_timestep": 501,
+    "sample_cell": "O-O",
+    "sample_timestep": 501,
+    "intervention_cell": "O-O",
+    "intervention_timesteps": [301, 501],
+    "interventions": ["C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7"],
+    "c4_shift_ras_mm": [10.0, 0.0, 0.0],
+    "donor_salt": "EXP014-DIAG-R2-20261207|DONOR|",
+    "p3_interventions_max": 2,
+    "max_conditions": 174
+  },
+  "p2": {
+    "arms": {
+      "B-FP": ["FILL", "PRE"],
+      "B-FO": ["FILL", "POST_VALID"],
+      "B-FR": ["FILL", "RELEASE"],
+      "B-OP": ["ORACLE", "PRE"],
+      "B-OO": ["ORACLE", "POST_VALID"],
+      "B-OR": ["ORACLE", "RELEASE"]
+    },
+    "sealed_arms": ["B-FP", "B-OP"],
+    "compute_sealed_early": false,
+    "sealed_rule": "seeds 22/33 of B-FP/B-OP run only after the P5 freeze is written (card §6.3)"
+  },
+  "p3": {
+    "t_starts": [101, 301],
+    "schedule_steps": 100,
+    "rho": 0.0,
+    "guidance": 7.5,
+    "tv_support": "SCENARIO_ZERO_PRE_ONLY",
+    "tv_support_options": ["SCENARIO_ZERO_PRE_ONLY", "R_TRAIN_ORACLE"],
+    "tv_support_rule": "default = the locked TV recipe on the zero scenario's PRE-only support (card §10.2); R_TRAIN_ORACLE is an oracle-labelled option, never deployable",
+    "f_small": true
+  },
+  "p4": {
+    "precision": "auto_bf16_else_fp32",
+    "lr": 1e-05,
+    "weight_decay": 0.01,
+    "a": {
+      "timesteps": [101, 301, 501],
+      "eval_seeds": [701, 702, 703],
+      "gradient_seed": 701,
+      "chunk": 2,
+      "k1_converted": true
+    },
+    "b": {
+      "updates": 200,
+      "checkpoints": [0, 50, 100, 200],
+      "quantiles": [0.2, 0.4, 0.6, 0.8],
+      "timestep": 501,
+      "microbatch": 2,
+      "fit_reduction": 0.9,
+      "noise_stream": "EXP014-DIAG-R2-20261207|P4B|noise|"
+    },
+    "train": {
+      "updates": 500,
+      "checkpoints": [0, 250, 500],
+      "effective_batch": 20,
+      "microbatch": 2,
+      "positive_probability": 0.5,
+      "draw_stream": "EXP014-DIAG-R2-20261207|P4|train|",
+      "t3_low": 101,
+      "t3_high": 501,
+      "t1_coefficients": [0.5, 0.25, 0.25]
+    },
+    "arms_c": ["T0", "T1", "T2", "T3"],
+    "arms_d": ["U0", "U1"],
+    "endpoint": {
+      "inits": ["FILL", "ORACLE"],
+      "anchor": "PRE",
+      "seed": 11
+    },
+    "upload_endpoint_weights": true,
+    "run_a_and_b": true
+  },
+  "p5": {
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261207,
+    "seeds": [11, 22, 33]
+  },
+  "budget": {
+    "p1_forward_conditions": 174,
+    "p2_p3_seed11": 46,
+    "p2_sealed": 8,
+    "floor_replay": 4,
+    "p4_updates": 3200,
+    "p4_endpoint": 24,
+    "seed_check": 16,
+    "bridge": 4,
+    "replication": 72,
+    "full_volume_total": 170,
+    "note": "full_volume_total = p2_p3_seed11 + p2_sealed + p4_endpoint + seed_check + bridge + replication; the 4 numeric-floor replays are counted on their own line"
+  },
+  "precision": {
+    "inference": "fp32",
+    "training": "auto_bf16_else_fp32"
+  },
+  "outputs": {
+    "nifti_raw": true,
+    "nifti_composed": true,
+    "raw_before_final_phases": ["P2"],
+    "snapshot_phases": ["P2"]
+  },
+  "figures": {
+    "window": [0.0, 1.0],
+    "error_window": [0.0, 0.3],
+    "axial_level_quantiles": [0.25, 0.5, 0.75],
+    "table_rows_shown": 200
+  },
+  "claims": {
+    "pre_only": false,
+    "clinical_validation": false,
+    "promotion": false,
+    "production_training": false
+  }
+}

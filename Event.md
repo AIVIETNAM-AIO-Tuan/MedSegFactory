@@ -2212,3 +2212,18 @@ after run r1.
 - TV run is an optional reference only, not part of the causal pairs. Parent cavity_ref tally is not recomputed.
 - Missing I12 exposure record gives UNKNOWN, never zero exposure. Partial oracle coverage is reported, not fatal.
 - No GPU, real checkpoint or neural output was run locally; no PROMOTE or quality claim.
+
+## 2026-12-07 - Generator diagnosis R2 implementation decisions
+
+- Researcher asked to finish the R2 implementation and notebook after the card was revised with Claude's six review
+  points. The card keeps its review markers and stays outside git; branch exp-2026-014-a1-generator-diagnosis-r2
+  carries code, config and notebook only; tests stay local.
+- z-TV support default SCENARIO_ZERO_PRE_ONLY (locked recipe); R_TRAIN_ORACLE is allowed by the config check and its
+  rows carry the oracle label. Changing it needs a new config and RUN_TAG.
+- decision_draft follows card §13: "retire" needs a passed P0, a run P4-B labelled BOUNDED_FIT_FAILURE and freeze
+  status NONE; an unrun P4-B never counts as no fit.
+- Resume only with the same identity (config, code, parent, sources); optional reference runs enter the identity by
+  stable fields only, so a transient Drive read failure does not block a resume.
+- The notebook never chooses a candidate or a conclusion. P4 arms beyond the card's gates only through P4_ARMS,
+  recorded as RESEARCHER_OVERRIDE. Thresholds and caps live in the tracked config.
+- No GPU, real checkpoint or neural output was run locally; no PROMOTE or quality claim.

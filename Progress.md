@@ -1672,3 +1672,42 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   (pre-existing); the notebook import chain loads neither of its two uninstalled research packages.
 - NOT RUN: GPU D1-D3 with the real I12 checkpoint (researcher runs Colab). Not checked locally (Drive-only): parent
   I12 units for D0a on real data, the I12 training record, the TV run.
+
+## 2026-12-07 - Generator diagnosis R2 (P0-P6) for the saved I12 checkpoint: implemented, GPU not run
+
+- Researcher asked to finish the implementation of the revised EXP-2026-014-A1-GENERATOR-DIAGNOSIS-R2 card and its
+  notebook ("được cứ thế mà tiếp tục dựng xong notebook cho tôi chạy"). The card keeps its review markers and stays
+  outside git. One Colab notebook calls tested modules. Parent image_only_r2 (step 500), image_only_tv_r2,
+  generator_diagnostics_r1 and K1 are read-only; new output tag generator_diagnosis_r2_r1 under
+  EXP-2026-014/generator_diagnosis_r2.
+- Modules generator_diagnosis_r2_{plan,decision,regions,metrics,sampler,gpu,learning,p4,report,launch}.py and
+  tracked config EXP-2026-014-A1-GENERATOR-DIAGNOSIS-R2.json: pilots T16/T15; 6 confirmation cases locked before P1
+  (PLACED non-pilots, 3 rET+ / 3 rET- by salted hash); screening effects -10 % MAE and +0.03 SSIM3D, both beyond a
+  5x numeric floor; caps P1 174 forward conditions, P2+P3 46 trajectories at seed 11 + 4 floor replays, P4 3200
+  updates + 24 endpoints, P5 16 seed-check + 4 bridge + 72 replication, full-volume total 170. No existing module
+  changed; the default sampler path is untouched.
+- Phases: P0 input binding, cohort lock and model checks; P1 one-step factorial / iid / sample / interventions, at most
+  two interventions locked for P3; P2 six init x anchor arms per pilot + floor replays; P3 bounded controls; P4 A and B
+  always, C/D by the card's gates or a recorded researcher override, every arm restarting from I12 step 500 with a
+  keyed draw plan on the 18 adaptation cases; P5 one pair frozen by rule from seed 11 before seeds 22/33 and the
+  confirmation cases, PRE-only bridge, patient-level replication; P6 draft cause ledger and decision rows, budget,
+  full CSV tables and report. PRE_ONLY_TRACK only without any post-operative input; every other row is labelled
+  TRAIN_DIAGNOSTIC_ORACLE:<inputs>.
+- Fixed before commit: decision_draft matched "retire" when P4-B had not run and without a passed P0 (now card §13);
+  the run identity held the error text of optional z-TV/r1 reads, so a transient Drive failure could refuse a resume
+  (identity keeps stable fields; the refusal names the differing keys); the fake end-to-end run found unit_rows /
+  snapshot_rows receiving `case` twice (positional-only now) and the P5 report missing a unit table with track
+  labels (added).
+- Defaults recorded, not chosen from results: z-TV support = the locked recipe's PRE-only zero-scenario support
+  (R_TRAIN_ORACLE is an allowed, oracle-labelled config value; no decision recorded); seeds 22/33 sealed until the
+  freeze; endpoint weights uploaded to Drive so a resume and P5 can reload them (about 3.4 GB per arm, an fp32
+  estimate, not measured).
+- Verification: 72 R2 CPU tests PASS (fake UNet/VAE, phantoms, fake Drive): plan, decision, learning, launch, P4 and
+  report contracts plus an end-to-end prepare -> P1 -> P2 -> refused and accepted resume -> P3 -> P4 (T0/U1 override)
+  -> P5 (forced freeze) -> summary -> publish with every file confirmed by MD5. With the 196 earlier tests: 268 PASS
+  in 603 s. The notebook audit test runs on the pinned notebook before its own commit. Ruff 0.17.6 (reinstalled
+  after the disk incident) PASS on the ten R2 modules. test_colab_packages: R2 adds only IPython (Colab kernel,
+  guarded import); the other four names are pre-existing.
+- NOT RUN: every GPU phase with the real I12 checkpoint (researcher runs Colab). Not checked locally: P0 on the real
+  exports and parent files (Drive-only, and part of the laptop data was lost in the 2026-12-07 disk incident). No
+  image was viewed; the only generated outputs are phantom test files.
