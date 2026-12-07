@@ -12,6 +12,14 @@ from another project, tested there on the same kind of setup:
    the API.
 4. A failed upload never stops a run: ``sync`` reports it and a later call retries.
 5. At the end, ``confirm`` is True only when the server reports the local MD5 of every file.
+6. Few requests, spaced out. Every request starts at least ``SPACING`` s after the previous
+   one. A request that Drive refuses for its per-minute request quota (403
+   rateLimitExceeded / userRateLimitExceeded, or 429) was not carried out: it is sent
+   again after growing waits (``QUOTA_WAITS``, then 64 s each, at most ``QUOTA_PATIENCE`` s
+   in all), never in a quick burst. A server error or a dropped connection is retried a
+   few times only when a repeat is safe: never for a folder create or a one-request file
+   create, whose outcome ``sync`` reconciles by listing. Files up to ``SMALL`` go up in one
+   request; larger uploads and all downloads move in ``CHUNK`` pieces.
 
 Session-scoped inventories avoid repeated listings. ``sync(paths=...)`` publishes
 only a changed group plus pending failures; final confirmation refreshes metadata.
@@ -19,19 +27,33 @@ The legacy explicit ``preflight`` probe does not query account storage capacity.
 Reading input exports through the mount stays allowed; these rules are for run outputs.
 """
 
+import errno
+import functools
 import hashlib
 import io
+import json
 import os
+import random
 import shutil
+import ssl
 import time
 from itertools import chain
 from pathlib import Path
 
 FOLDER = "application/vnd.google-apps.folder"
 SHORTCUT = "application/vnd.google-apps.shortcut"
-CHUNK = 64 << 20
-RETRIES = 3
+CHUNK = 256 << 20  # bytes per request of a large upload or of any download (1 GiB: 4 requests)
+SMALL = 5 << 20  # files up to this size go up in one request
+RETRIES = 3  # repeats after a server error or a dropped connection, only where a repeat is safe
+SPACING = 0.5  # seconds between the starts of two Drive requests of this process: at most 120 a minute
+QUOTA_WAITS = (4, 8, 16, 32, 64)  # seconds before resending a quota-refused request; the last value repeats
+QUOTA_PATIENCE = 600  # seconds of waiting for one refused request before its error is raised
+QUOTA_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+_DROPPED = frozenset({"WSAETIMEDOUT", "ETIMEDOUT", "EPIPE", "ECONNABORTED", "ECONNREFUSED", "ECONNRESET"})
 _FILE_FIELDS = "nextPageToken, files(id,name,mimeType,md5Checksum,modifiedTime,shortcutDetails)"
+_sleep, _clock = time.sleep, time.monotonic
+_last_request = {"start": None}
+_jitter = random.Random()  # own generator: Drive timing never touches the seeded global ``random`` state
 
 
 def file_md5(path):
@@ -42,10 +64,97 @@ def file_md5(path):
     return digest.hexdigest()
 
 
+def _pace():
+    """Start a request no sooner than ``SPACING`` s after the start of the previous one."""
+    last = _last_request["start"]
+    if last is not None:
+        wait = last + SPACING - _clock()
+        if wait > 0:
+            _sleep(wait)
+    _last_request["start"] = _clock()
+
+
+def _status(error):
+    return getattr(getattr(error, "resp", None), "status", None)
+
+
+def _reasons(error):
+    """The ``reason`` fields of a Drive error response (``error_details`` first, then the raw body)."""
+    found = set()
+    details = getattr(error, "error_details", None)
+    if isinstance(details, list):
+        found |= {item.get("reason") for item in details if isinstance(item, dict)}
+    try:
+        data = json.loads(getattr(error, "content", b"").decode("utf-8"))
+        found |= {item.get("reason") for item in data["error"].get("errors", []) if isinstance(item, dict)}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return found
+
+
+def _quota_refusal(error):
+    """Did Drive refuse the request for its request-rate quota? Then it was not carried out."""
+    status = _status(error)
+    return status == 429 or (status == 403 and bool(_reasons(error) & QUOTA_REASONS))
+
+
+def _transient(error):
+    """A server error (5xx) or a dropped connection: the cases the Google client itself retries."""
+    status = _status(error)
+    if status is not None:
+        return status >= 500
+    if isinstance(error, (ssl.SSLError, TimeoutError, ConnectionError)):
+        return True
+    if isinstance(error, OSError):
+        return errno.errorcode.get(error.errno) in _DROPPED
+    return type(error).__name__ == "ServerNotFoundError"
+
+
+def _request(send, what, *, repeatable=True):
+    """Send one Drive request (rule 6) and return its result.
+
+    ``send`` makes the request without the client's own quick retries. A quota refusal is
+    sent again after ``QUOTA_WAITS`` until ``QUOTA_PATIENCE`` s of waiting have passed. A
+    server error or a dropped connection is sent again ``RETRIES`` times, only when
+    ``repeatable``. Any other error is raised at once.
+    """
+    waited, refusals, failures = 0.0, 0, 0
+    while True:
+        _pace()
+        try:
+            return send()
+        except Exception as error:
+            if _quota_refusal(error):
+                wait = QUOTA_WAITS[min(refusals, len(QUOTA_WAITS) - 1)] + _jitter.random()
+                if waited + wait > QUOTA_PATIENCE:
+                    raise
+                refusals += 1
+                waited += wait
+                print(f"Drive refused a request ({what}) for its per-minute request quota; same request again "
+                      f"in {wait:.0f} s ({waited:.0f} of at most {QUOTA_PATIENCE} s of waiting)")
+                _sleep(wait)
+            elif repeatable and failures < RETRIES and _transient(error):
+                failures += 1
+                _sleep(2 ** failures + _jitter.random())
+            else:
+                raise
+
+
+def _quiet(request_method):
+    """The client call without its own quick retries (``_request`` decides about repeats)."""
+    return functools.partial(request_method, num_retries=0)
+
+
+def _in_pieces(media):
+    """Resumable media goes up in ``next_chunk`` pieces; one-request media through ``execute``."""
+    resumable = getattr(media, "resumable", None)
+    return resumable() if callable(resumable) else True
+
+
 def _media(path):
     from googleapiclient.http import MediaFileUpload
 
-    return MediaFileUpload(str(path), resumable=True, chunksize=CHUNK)
+    return MediaFileUpload(str(path), resumable=Path(path).stat().st_size > SMALL, chunksize=CHUNK)
 
 
 def _download(api, file_id, path):
@@ -55,8 +164,8 @@ def _download(api, file_id, path):
     with io.FileIO(path, "wb") as stream:
         downloader = MediaIoBaseDownload(stream, request, chunksize=CHUNK)
         done = False
-        while not done:
-            _, done = downloader.next_chunk(num_retries=RETRIES)
+        while not done:  # a failed piece leaves the progress unchanged: resending it is safe
+            _, done = _request(_quiet(downloader.next_chunk), "download")
 
 
 def _quoted(text):
@@ -76,9 +185,9 @@ def children(api, parent, name=None, folders_only=False):
         query.append(f"mimeType = '{FOLDER}'")
     found, token = [], None
     while True:
-        page = api.files().list(q=" and ".join(query), pageSize=1000, pageToken=token,
-                                includeItemsFromAllDrives=True, supportsAllDrives=True,
-                                fields=_FILE_FIELDS).execute(num_retries=RETRIES)
+        request = api.files().list(q=" and ".join(query), pageSize=1000, pageToken=token,
+                                   includeItemsFromAllDrives=True, supportsAllDrives=True, fields=_FILE_FIELDS)
+        page = _request(_quiet(request.execute), "folder listing")
         found += page.get("files", [])
         token = page.get("nextPageToken")
         if not token:
@@ -159,10 +268,11 @@ def follow_path(api, names, root="root", *, inventory=None):
             if cached is None:
                 cached, token = [], None
                 while True:
-                    page = api.files().list(q=f"name = '{_quoted(name)}' and mimeType = '{FOLDER}' and trashed = false",
-                                            pageSize=1000, pageToken=token,
-                                            includeItemsFromAllDrives=True, supportsAllDrives=True,
-                                            fields=_FILE_FIELDS).execute(num_retries=RETRIES)
+                    request = api.files().list(q=f"name = '{_quoted(name)}' and mimeType = '{FOLDER}' and trashed = false",
+                                               pageSize=1000, pageToken=token,
+                                               includeItemsFromAllDrives=True, supportsAllDrives=True,
+                                               fields=_FILE_FIELDS)
+                    page = _request(_quiet(request.execute), "shared folder search")
                     cached += page.get("files", [])
                     token = page.get("nextPageToken")
                     if not token:
@@ -177,9 +287,11 @@ def follow_path(api, names, root="root", *, inventory=None):
 
 
 def _create_folder(api, name, parent):
-    # No automatic retry: a retried create could leave a second folder with this name.
-    return api.files().create(body={"name": name, "mimeType": FOLDER, "parents": [parent]}, fields="id",
-                              supportsAllDrives=True).execute()["id"]
+    # Resent only after a quota refusal (not carried out): a repeat after an unknown outcome could
+    # leave a second folder with this name.
+    request = api.files().create(body={"name": name, "mimeType": FOLDER, "parents": [parent]}, fields="id",
+                                 supportsAllDrives=True)
+    return _request(_quiet(request.execute), "folder create", repeatable=False)["id"]
 
 
 def _one_folder(api, parent, name, create, *, inventory=None):
@@ -269,17 +381,23 @@ class DriveRun:
     def _upload(self, path, name, folder, existing_id):
         files = self.api.files()
         fields = "id,name,mimeType,md5Checksum,modifiedTime"
+        media = _media(path)
         if existing_id:
-            request = files.update(fileId=existing_id, media_body=_media(path), fields=fields,
-                                   supportsAllDrives=True)
+            request = files.update(fileId=existing_id, media_body=media, fields=fields, supportsAllDrives=True)
         else:
-            request = files.create(body={"name": name, "parents": [folder]}, media_body=_media(path),
+            request = files.create(body={"name": name, "parents": [folder]}, media_body=media,
                                    fields=fields, supportsAllDrives=True)
-        response = None
-        while response is None:
-            _, response = request.next_chunk(num_retries=RETRIES)
-        server = response.get("md5Checksum") or files.get(
-            fileId=response["id"], fields="md5Checksum", supportsAllDrives=True).execute(num_retries=RETRIES).get("md5Checksum")
+        if _in_pieces(media):
+            # The upload session resumes after an error: resending a piece is safe.
+            response = None
+            while response is None:
+                _, response = _request(_quiet(request.next_chunk), f"upload {name}")
+        else:
+            # One request. A create with an unknown outcome is not resent; ``sync`` lists the folder
+            # again and finds the file by name and MD5, so no duplicate is made.
+            response = _request(_quiet(request.execute), f"upload {name}", repeatable=bool(existing_id))
+        server = response.get("md5Checksum") or _request(_quiet(files.get(
+            fileId=response["id"], fields="md5Checksum", supportsAllDrives=True).execute), "MD5 check").get("md5Checksum")
         local = self._digest(path)
         if server != local:
             raise ValueError(f"server MD5 {server} differs from local {local}")
@@ -300,6 +418,7 @@ class DriveRun:
         uploaded, kept, failed = 0, 0, {}
         self.inventory.reset_errors()
         deferred_folders = set()
+        quota_refused = False  # set when Drive kept refusing for QUOTA_PATIENCE s: the rest waits, unsent
         selected = set()
         for original in chain(tuple(self._pending), self._local_files() if paths is None else paths):
             candidate = Path(original)
@@ -314,6 +433,9 @@ class DriveRun:
             relative = path.relative_to(self.local)
             folder, upload_started = None, False
             try:
+                if quota_refused:
+                    raise OSError("Deferred: Drive kept refusing requests for its per-minute quota; "
+                                  "retried on the next sync")
                 if not path.is_file():
                     raise FileNotFoundError(f"Local output is not a regular file: {relative}")
                 folder = self._folder(relative.parent, create=True)
@@ -332,6 +454,7 @@ class DriveRun:
             except Exception as error:  # noqa: BLE001 - a Drive problem must not stop a run
                 failed[relative.as_posix()] = f"{type(error).__name__}: {str(error)[:160]}"
                 self._pending.add(path)
+                quota_refused = quota_refused or _quota_refusal(error)
                 # An upload may have reached Drive before its response failed.
                 # Reconcile by name/MD5 on the next call rather than create a duplicate.
                 if upload_started and folder is not None:
@@ -386,8 +509,9 @@ class DriveRun:
             return local
         local.parent.mkdir(parents=True, exist_ok=True)
         partial = local.with_name(local.name + ".partial")
-        problem = None
+        problem, attempts = None, 0
         for attempt in range(3):
+            attempts = attempt + 1
             try:
                 _download(self.api, item["id"], partial)
                 if file_md5(partial) == item["md5Checksum"]:
@@ -398,8 +522,10 @@ class DriveRun:
                 problem = error
             if partial.exists():
                 partial.unlink()
-            time.sleep(3 * (attempt + 1))
-        raise OSError(f"Could not download {relative.as_posix()} after 3 attempts: {problem}")
+            if _quota_refusal(problem):
+                break  # the request already waited QUOTA_PATIENCE s for the quota
+            _sleep(3 * attempts)
+        raise OSError(f"Could not download {relative.as_posix()} after {attempts} attempt(s): {problem}")
 
     def fetch_folder(self, relative_dir):
         """Download every file of a run subfolder not yet here; returns how many it holds, 0 if absent."""
@@ -420,8 +546,9 @@ class DriveRun:
         queried; ``free_gib`` is always None. TEXT3D does not call this legacy probe.
         """
         account, free_gib = "authenticated account", None
-        rights = self.api.files().get(fileId=self.folder_id, fields="capabilities(canAddChildren)",
-                                      supportsAllDrives=True).execute(num_retries=RETRIES).get("capabilities") or {}
+        rights = _request(_quiet(self.api.files().get(fileId=self.folder_id, fields="capabilities(canAddChildren)",
+                                                      supportsAllDrives=True).execute),
+                          "permission check").get("capabilities") or {}
         if not rights.get("canAddChildren"):
             raise PermissionError(f"{account} cannot add files to this run folder: it needs edit permission")
         workspace = self.local / "_preflight"
@@ -442,7 +569,8 @@ class DriveRun:
             path.unlink()
             if file_md5(self.fetch("_preflight/check.txt")) != expected:
                 raise OSError("The test file read back from Drive differs")
-            self.api.files().update(fileId=folder, body={"trashed": True}, supportsAllDrives=True).execute(num_retries=RETRIES)
+            _request(_quiet(self.api.files().update(fileId=folder, body={"trashed": True},
+                                                    supportsAllDrives=True).execute), "preflight cleanup")
             self._folders.pop(("_preflight",), None)
             self.inventory.forget(self.folder_id, folder)
         finally:

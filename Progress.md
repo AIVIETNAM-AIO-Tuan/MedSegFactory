@@ -1711,3 +1711,37 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - NOT RUN: every GPU phase with the real I12 checkpoint (researcher runs Colab). Not checked locally: P0 on the real
   exports and parent files (Drive-only, and part of the laptop data was lost in the 2026-12-07 disk incident). No
   image was viewed; the only generated outputs are phantom test files.
+
+## 2026-12-07 - Generator diagnosis R2: run generator_diagnosis_r2_r1 stopped in P0 on a Drive request quota; Drive layer now paces and waits
+
+- Researcher ran the R2 notebook on Colab (code 2334ee4, RUN_TAG generator_diagnosis_r2_r1). P0 bound the parent,
+  uploaded config, identity, parent reference and session (4 files), locked the cohort (6 confirmation, 18
+  adaptation, BALANCED; 2 files) and built T16. While it built T15, a Drive folder listing got HTTP 403
+  rateLimitExceeded: "Quota exceeded for quota metric 'Queries' and limit 'Previous quota: Requests per minute' of
+  service 'drive.googleapis.com'" for the Google project behind the Colab sign-in (the notebook sets no project of
+  its own). The Google client retried 3 times within about 3.5 s and the cell stopped. No model was loaded and no
+  GPU output exists. The r1 folder on Drive keeps its P0 files and is not reused.
+- Researcher asked to call the Drive API slowly and less often. drive_api.py, shared by every Colab launcher, now
+  follows a sixth rule:
+  - requests start at least 0.5 s apart (at most 120 a minute);
+  - a quota-refused request (403 rateLimitExceeded / userRateLimitExceeded, or 429) is sent again after 4, 8, 16, 32,
+    64, 64 ... s, at most 600 s in all, without the client's quick retries;
+  - a server error or a dropped connection is repeated 3 times only where a repeat is safe, never for a folder create
+    or a one-request file create (sync reconciles those by listing);
+  - files up to 5 MiB go up in one request instead of two, and large uploads and all downloads move in 256 MiB
+    pieces instead of 64 MiB (4x fewer requests);
+  - while Drive keeps refusing, sync defers the rest of its group (pending, retried by the next sync), and fetch stops
+    its outer retries;
+  - the waits use their own random generator, so Drive timing never touches the seeded global random state.
+- Notebook: COMMIT points at the fixed code, RUN_TAG generator_diagnosis_r2_r2 (changed code changes the run
+  identity, so r1 cannot resume), and the intro explains the quota waits.
+- Verification (CPU only, laptop Python 3.10): 11 new local Drive tests (quota waits and their 600 s bound, safe
+  repeats, folder create, one-request small files, resumable pieces, a download piece sent again, sync deferral,
+  fetch stop, spacing, global random state untouched); tests/test_drive_low_io.py 30/30 pass; full local suite 281
+  passed in 540 s; Ruff 0.17.6 clean on drive_api.py and the 10 R2 modules. Fake end-to-end R2 run: its 870 uploads
+  now take 870 requests instead of 1,740 (every file of the fake run is at most 5 MiB); 253 listings and 187 folder
+  creates are unchanged. The Google client is not installed on the laptop; its retry, resumable-upload and download
+  code was read in its public source (googleapiclient/http.py, errors.py), not executed.
+- NOT RUN: the fix on Colab against the real Drive. Unknown: the quota values of the Colab sign-in's project and
+  P0's own request rate (not logged). Google's usage-limits page lists 12,000 queries per 60 s per user (newer pages
+  count quota units), so the limit may be shared with other users of that project; this is not verified.

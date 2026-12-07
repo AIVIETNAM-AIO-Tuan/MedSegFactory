@@ -2227,3 +2227,19 @@ after run r1.
 - The notebook never chooses a candidate or a conclusion. P4 arms beyond the card's gates only through P4_ARMS,
   recorded as RESEARCHER_OVERRIDE. Thresholds and caps live in the tracked config.
 - No GPU, real checkpoint or neural output was run locally; no PROMOTE or quality claim.
+
+## 2026-12-07 - Drive request pacing and quota waits for every Colab launcher
+
+- Run generator_diagnosis_r2_r1 stopped in P0 on a Drive 403 rateLimitExceeded after the Google client's 3 quick
+  retries (about 3.5 s). Researcher: call the API slowly and not too often.
+- drive_api.py rule 6:
+  - requests at least 0.5 s apart;
+  - quota refusals sent again after 4-64 s waits, at most 10 minutes per request, then raised (sync keeps the file
+    pending and defers the rest of its group; a read raises);
+  - server errors and dropped connections repeated 3 times only for requests that are safe to repeat;
+  - one request per file of at most 5 MiB, and 256 MiB pieces for large transfers.
+  Values chosen by Claude, not tuned on a run; Google's usage-limits page asks for exponential backoff on 403/429
+  quota errors.
+- generator_diagnosis_r2_r1 is not resumed, because the new code changes the identity. The next run uses RUN_TAG
+  generator_diagnosis_r2_r2. The r1 folder stays on Drive unchanged.
+- drive_inventory.py and drive_twin_backup.py are separate tools and stay unchanged.
