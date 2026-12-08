@@ -1745,3 +1745,47 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - NOT RUN: the fix on Colab against the real Drive. Unknown: the quota values of the Colab sign-in's project and
   P0's own request rate (not logged). Google's usage-limits page lists 12,000 queries per 60 s per user (newer pages
   count quota units), so the limit may be shared with other users of that project; this is not verified.
+
+## 2026-12-08 - Generator diagnosis R2: run r1 reached P5 but all six P4 arms failed on a CPU/CUDA mix; fixed, next run r3
+
+- Researcher resumed run generator_diagnosis_r2_r1 on its own code 2334ee4 (RESUME = True, sessions 2 and 3), not
+  the 5098f10 notebook with RUN_TAG r2. The code did not change, so the r1 identity held. State at the end of
+  session 3 (saved notebook, sha256 23de4ac9...):
+  - P0 pass; P1, P2 (16 trajectories) and P3 (34) COMPLETE;
+  - P4-A AUDIT_COMPLETE; P4-B FIT_SIGNAL (fit x0-MSE 0.0729 -> 0.000158 in 200 updates);
+  - T0, T1, T2, T3, U0 and U1 each FAILED right after update 250 of 500 (3.07-3.15 s/update), all with
+    "RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!".
+    No arm reached its 250 or 500 evaluation, weights or endpoint trajectories;
+  - P5 froze B-OP_vs_B-FP (ORACLE_MECHANISM, MECHANISM_ONLY) with no T/U comparison available, then ran seeds 22/33
+    and the replication (36/36 outputs, 6 patients, REPLICATED_TRAIN_SIGNAL);
+  - Drive check: 861 files confirmed by server MD5.
+- Cause: diffusers 0.40.0 DDPMScheduler.add_noise reassigns the scheduler's own alphas_cumprod to the samples'
+  device. P4-B's fit ran add_noise on cuda and left alphas_cumprod there. Each arm then took that tensor for its
+  readouts, and the first fixed-tuple evaluation (after update 250) multiplied a cuda 0-dim scale by the CPU tuple.
+  P4-A and P4-B had taken their alphas before any add_noise call, so theirs were on the CPU. The tracebacks
+  failures/P4_<arm>_s3.txt on Drive were not read; the message and the update count come from the saved notebook.
+- Fix (minimal): P4 takes a CPU copy of the DDPM alphas for every readout: run_a, run_b, run_arm, including the arm
+  reload check at t = 501. LE.evaluate and LE.gradient_audit also convert their alphas to CPU. Training (add_noise on
+  the GPU) is unchanged, and the copy holds the same float32 values.
+- Verification (CPU only, laptop Python 3.10, diffusers 0.40.0 as pinned for Colab; no CUDA on the laptop):
+  - The local tests gained a stand-in for a tensor left on the training device, and a scheduler whose add_noise
+    leaves its alphas there, as diffusers does on cuda. Mixing the stand-in with a CPU non-scalar raises the same
+    error; .cpu() and .to(device=...) return a plain tensor.
+  - Before the fix, the new readout test failed, and the fake end-to-end run reproduced r1: P4-A and P4-B
+    COMPLETE; T0 and U1 FAILED with "... cuda:0 and cpu!".
+  - After the fix, both pass: T0 and U1 COMPLETE with their reload checks passing, and P5 runs after them.
+  - Full local suite: 283 passed in 416 s.
+  - Ruff 0.17.6 clean on the two changed modules.
+- r1 cannot take the arm results. The code change changes the identity. Also, r1's P5 freeze is already locked and
+  its seed-22/33 and confirmation outputs are open, so a freeze redone inside r1 would come after those outputs.
+- Next run: RUN_TAG generator_diagnosis_r2_r3, every phase, same config. Tag r2 (code 5098f10) was not started
+  from the saved notebook, but its Drive folder was not checked, so it is left unused. The notebook is pinned to
+  the fix commit.
+- Disclosure for r3's P5: the locked freeze rule runs again, now with every P4 comparison. r1's seed-22/33 and
+  confirmation outputs have already been seen, so r3's P5 is not the first opening of those seeds and cases.
+- Estimated r3 GPU time, from r1's measurements:
+  - P2 1.0 h and P3 1.7 h;
+  - arms 6 x 500 updates x 3.1 s = 2.6 h, plus 24 endpoint trajectories at about 180 s = 1.2 h;
+  - P5 2.2 h.
+  This totals about 9 h plus P0, P1, the evaluations and Drive time. It is an estimate, not a measurement.
+- NOT RUN: the fix on a GPU.

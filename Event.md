@@ -2243,3 +2243,16 @@ after run r1.
 - generator_diagnosis_r2_r1 is not resumed, because the new code changes the identity. The next run uses RUN_TAG
   generator_diagnosis_r2_r2. The r1 folder stays on Drive unchanged.
 - drive_inventory.py and drive_twin_backup.py are separate tools and stay unchanged.
+
+## 2026-12-08 - P4 readouts take a CPU copy of the DDPM alphas; run r3 replaces r1
+
+- Run r1 (code 2334ee4) was resumed by the researcher in sessions 2 and 3. The 2026-12-07 entry planned no
+  resume, but resuming was valid because the code was the same.
+- All six P4 arms failed after update 250: diffusers 0.40.0 add_noise leaves the scheduler's alphas_cumprod on cuda,
+  and the arms read their CPU evaluations with it.
+- P4 now passes a CPU copy of the alphas to every readout, and evaluate and gradient_audit convert to CPU
+  themselves. Training is unchanged.
+- Researcher asked for a complete rerun. r1 stays on Drive unchanged, as the record of a run whose arms failed and
+  whose P5 froze without T/U candidates; its results are not merged into the new run.
+- The new run is r3, all phases with the same config. r2 is skipped because its Drive folder was not checked. r1's
+  seed-22/33 and confirmation outputs have been seen, and this is disclosed with r3's P5.

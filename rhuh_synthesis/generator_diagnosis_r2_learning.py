@@ -313,6 +313,7 @@ def evaluate(unet, batch, alphas_cumprod, *, timesteps, seeds, chunk=2, stage=""
     """
     from .generator_diagnostics_gpu import noise_terms
 
+    alphas_cumprod = torch.as_tensor(alphas_cumprod).detach().cpu()  # the readout is CPU; the scheduler's may be cuda
     was_training = unet.training
     unet.eval()
     rows = []
@@ -419,7 +420,7 @@ def gradient_audit(unet, batch, alphas_cumprod, *, timestep, seed, partition=("c
     probe = [conv_in.weight] + [p for parameters in blocks.values() for p in parameters]
     probe_ids = {id(p) for p in probe}
     rows, vectors = [], {}
-    s, r, _ = noise_terms(alphas_cumprod, timestep)
+    s, r, _ = noise_terms(torch.as_tensor(alphas_cumprod).detach().cpu(), timestep)  # CPU z_t, see evaluate
     clean = batch["clean"]
     eps = torch.randn(clean.shape, generator=torch.Generator().manual_seed(int(seed)), dtype=torch.float32)
     z_t = s * clean + r * eps

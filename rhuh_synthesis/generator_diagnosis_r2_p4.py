@@ -166,6 +166,16 @@ def _core_share(contributions, timestep, stage):
 
 # ------------------------------------------------------------------------------------------- model state ----
 
+def _alphas(state):
+    """CPU copy of the DDPM ``alphas_cumprod`` for the fixed-tuple readouts, which build ``z_t`` on the CPU.
+
+    diffusers 0.40 ``add_noise`` reassigns the scheduler's own ``alphas_cumprod`` to the samples' device, so
+    after any P4-B or arm update it lives on cuda; r1 captured it there and every arm failed at its first
+    evaluation (a cuda 0-dim scale times the CPU tuple). The copy has the same float32 values.
+    """
+    return torch.as_tensor(state.models["noise_scheduler"].alphas_cumprod).detach().cpu()
+
+
 def _restart(state):
     """Fresh I12 step-500 weights, the parent's trainable flags, gradient checkpointing and a new AdamW."""
     from .text3d_gpu_run import _enable_training_checkpointing
@@ -234,7 +244,7 @@ def run_a(state):
     a = state.cfg["p4"]["a"]
     began = time.perf_counter()
     L.ensure_weights(state, "I12")
-    unet, alphas = state.unet, state.models["noise_scheduler"].alphas_cumprod
+    unet, alphas = state.unet, _alphas(state)
     batch = tuple_batch(state)
     evaluate = lambda stage: LE.evaluate(unet, batch, alphas, timesteps=a["timesteps"], seeds=a["eval_seeds"],
                                          chunk=a["chunk"], stage=stage)
@@ -292,7 +302,7 @@ def run_b(state):
     b, a = state.cfg["p4"]["b"], state.cfg["p4"]["a"]
     began = time.perf_counter()
     slices, evaluation, train, noise = fit_batches(state)
-    alphas = state.models["noise_scheduler"].alphas_cumprod
+    alphas = _alphas(state)
     i12_state = state.training["checkpoints"]["500"].get("state_sha256")
     curves, log = [], []
 
@@ -412,7 +422,7 @@ def run_arm(state, arm, data, *, microbatch):
 
     p4, cfg = state.cfg["p4"], state.cfg
     t, a = p4["train"], p4["a"]
-    alphas = state.models["noise_scheduler"].alphas_cumprod
+    alphas = _alphas(state)
     batch = tuple_batch(state)
     shape = tuple(next(iter(data.values()))["z_pre"].shape[1:])
     draws = LE.KeyedDraws(t["draw_stream"], shape)
