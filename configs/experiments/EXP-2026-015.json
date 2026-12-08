@@ -1,0 +1,168 @@
+{
+  "version": "prefill-translation-v1",
+  "experiment": "EXP-2026-015",
+  "card": "experiments/registry/EXP-2026-015.md",
+  "scope": "RQ1 engineering pilot on historical TRAIN cases: one-pass noise-conditioned paired translation on the I12 backbone. Internal development on TRAIN cases already seen by K1/I12 and R3; not a validation, test, clinical or segmentation result.",
+  "parent": {
+    "experiment": "EXP-2026-014-A1-IMAGE-ONLY",
+    "run_tag": "image_only_r2",
+    "drive_run": ["EXP-2026-014", "image_only"],
+    "checkpoint_step": 500,
+    "k1_drive_run": ["EXP-2026-010", "train"],
+    "bundle_sha256": "76145a026134267e3cdd4c78a0121bd36466645e6ce07b0a0a1d82dbe9ab20c8",
+    "compact_weights_bytes": 3438410363,
+    "r3_run_tag": "generator_diagnosis_r2_r3",
+    "r3_drive_run": ["EXP-2026-014", "generator_diagnosis_r2"],
+    "r3_backend_commit": "483c14327e61db4928ef33f0247d71254482d68a",
+    "r3_notebook_sha256": "ae90f047045fccdec867a26db85e27f8ac3fe406bfc5ec122fe73182128bd386"
+  },
+  "output": {
+    "drive_run": ["EXP-2026-015", "prefill_translation"],
+    "default_run_tag": "EXP-2026-015_prefill_translation_r1",
+    "upload_endpoint_weights": true
+  },
+  "cohort": {
+    "train_cases": 24,
+    "fit_cases": 18,
+    "dev": ["T02", "T06", "T11", "T12", "T13", "T21"],
+    "pilots": ["T15", "T16"],
+    "dev_flag_counts": {"rET+": 3, "rET-": 3},
+    "rule": "fit = the 24 accepted TRAIN aliases of the parent minus dev (the R3 adaptation roster, pilots included); dev = the six R3 confirmation cases, internal development on historical TRAIN, never in an optimizer draw"
+  },
+  "geometry": {
+    "q": 1.0,
+    "margin_mm": 5.0,
+    "sdf_clip_mm": 10.0,
+    "crop_mm": 192.0,
+    "out_px": 512,
+    "cell": 8,
+    "ramp_mm": 10.0,
+    "halo_slices": 2,
+    "max_clip_fraction": 0.05,
+    "level_f": 0.5
+  },
+  "family": {
+    "magnitudes_mm": [3, 6, 10],
+    "requested_name": "requested",
+    "requested_delta_ras_mm": [0.0, 0.0, 10.0],
+    "geometry_seed": 20261205,
+    "image_noise_seed": 11,
+    "placeholder_flag": 0,
+    "names": 20,
+    "rule": "standard_scenarios([3,6,10]) = zero + 18 RAS shifts, plus requested = (0,0,+10) mm under its own name; the flag is a fixed placeholder that the PRE-only builder never reads"
+  },
+  "inputs": {
+    "layout": [["noisy", 4], ["condition", 4], ["pre_label_fractions", 3], ["edit_mask_fraction", 1]],
+    "label_ids": [1, 2, 3],
+    "edit_mask_column": 11,
+    "edit_mask_semantics": "area fraction of the PRE-only edit permission F per 8x8 cell (replaces the legacy SDF slot; not a segmentation)",
+    "text": "",
+    "posterior": "MEAN"
+  },
+  "objective": {
+    "timestep": 501,
+    "train_timesteps": 1000,
+    "beta_start": 0.00085,
+    "beta_end": 0.012,
+    "beta_schedule": "scaled_linear",
+    "a_float64": 0.5244035343608316,
+    "b_float64": 0.8514698662606142,
+    "coefficient_tolerance": 1e-06,
+    "loss": "0.5 * sum_{4 channels, O} (Y_hat - Y)^2 / (4 * count(O)) per slice, mean over the effective batch",
+    "head": "h = UNet(x, 501, conditions); Y_hat = (x - b h) / a; no clamp; one conditional forward (no CFG)"
+  },
+  "arms": {
+    "order": ["A", "B", "C", "D"],
+    "A": {"train_source": "Y_IN_O_ELSE_S", "condition": "P", "generate_source": "S"},
+    "B": {"train_source": "S", "condition": "P", "generate_source": "S"},
+    "C": {"train_source": "S", "condition": "S", "generate_source": "S"},
+    "D": {"train_source": "S", "condition": "ZERO", "generate_source": "S"}
+  },
+  "training": {
+    "updates": 500,
+    "monitor_updates": [250, 500],
+    "lr": 1e-05,
+    "weight_decay": 0.01,
+    "effective_batch": 20,
+    "microbatch": 2,
+    "precision": "auto_bf16_else_fp32",
+    "seed": 2026,
+    "positive_probability": 0.5,
+    "draw_stream": "EXP-2026-015|train|2026|",
+    "text_dropout": false,
+    "report_every": 50
+  },
+  "budget": {
+    "main_updates": 2000,
+    "smoke_updates_max": 4,
+    "hard_cap": 2004,
+    "learned_units": 96,
+    "mask_control_units": 4,
+    "neural_units": 100
+  },
+  "monitor": {
+    "cases": ["T15", "T16"],
+    "quantiles": [0.2, 0.4, 0.6, 0.8],
+    "seeds": [701, 702, 703],
+    "noise_stream": "EXP-2026-015|monitor|",
+    "readouts": ["TRAIN_INPUT", "GENERATION_INPUT"],
+    "adaptation": {"r_D_min": 0.2, "r_B_max": 0.05, "floor": 1e-08}
+  },
+  "generation": {
+    "seeds": [11, 22, 33],
+    "noise_stream": "EXP-2026-015|generate|",
+    "batch": 2,
+    "mask_controls": {
+      "arm": "C",
+      "cases": ["T15", "T16"],
+      "seed": 11,
+      "kinds": ["ZERO_EDIT_MASK", "SHIFT_F_RAS_X_PLUS_10MM"],
+      "shift_ras_mm": [10.0, 0.0, 0.0]
+    }
+  },
+  "metrics": {
+    "version": "raw_unclipped_vs_V0_unclipped",
+    "min_voxels": 500,
+    "primary_region": "C",
+    "guard_regions": ["G_O", "outside_F"],
+    "secondary_regions": ["G_O", "F_O"]
+  },
+  "statistics": {
+    "df": 5,
+    "t_critical_98333": 3.534110704,
+    "t_critical_95": 2.570581836,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261208,
+    "mae_floor": 1e-08,
+    "contrasts": [["B", "A"], ["C", "B"], ["D", "B"], ["D", "C"]],
+    "primary_contrasts": [["B", "A"], ["C", "B"], ["D", "B"]]
+  },
+  "decision": {
+    "utility": {"g_max": -0.1, "dssim_min": 0.03, "same_direction_min": 5},
+    "q_input": {"g_max": -0.1, "dssim_min": 0.03, "same_direction_min": 5},
+    "noninferior": {"g_upper_max": 0.05, "dssim_lower_min": -0.01},
+    "log_margins": {"q_input": -0.105360516, "noninferior": 0.048790164},
+    "guards": {"relative": 0.05, "absolute": 0.001, "comparator_floor": 1e-08, "composed_outside_f_max_abs": 1e-06}
+  },
+  "review": {
+    "seed": 11,
+    "sets": 32,
+    "arm_code_seed": 20261209,
+    "planes": "PRE-core centroid planes plus axial levels at PRE-core z quantiles 0.25/0.5/0.75, fixed before outputs",
+    "axial_level_quantiles": [0.25, 0.5, 0.75],
+    "window": [0.0, 1.0],
+    "error_window": [0.0, 0.3],
+    "rubric": ["uniform_gray_collapse", "stripe_or_noise", "boundary_seam", "structure_loss_in_G"],
+    "clinical_review": "NOT_CLINICALLY_REVIEWED"
+  },
+  "tolerances": {
+    "parity_max_abs": 1e-05,
+    "composed_outside_f_max_abs": 1e-06
+  },
+  "claims": [
+    "POST_ONLY_FOR_SUPERVISION",
+    "ONE_PASS_TRANSLATION",
+    "PRE_ONLY_GENERATION_INPUTS",
+    "NOT_CLINICALLY_VALIDATED"
+  ]
+}
