@@ -1789,3 +1789,45 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   - P5 2.2 h.
   This totals about 9 h plus P0, P1, the evaluations and Drive time. It is an estimate, not a measurement.
 - NOT RUN: the fix on a GPU.
+
+## 2026-12-09 - EXP-2026-015 one-pass PRE-fill translation (P0-P7): implemented, GPU not run
+
+- Researcher updated the EXP-2026-015 card after Claude's review and asked to implement it ("đã cập nhật kế hoạch
+  ... hãy bắt đầu hiện thực"). The card keeps its review markers and stays outside git. Branch
+  exp-2026-015-prefill-translation (from ea77db2) carries config, modules, CLI and notebook; tests stay local.
+- Code 82110d0: config EXP-2026-015.json (validated against the card; geometry equal to the parent image_only
+  config), modules prefill_translation_{data,model,run,report}.py and the CLI scripts/run_prefill_translation.py
+  (--check prints the plan; --summarize reads a run folder copied from Drive). Notebook 4d5df7b pinned to 82110d0,
+  RUN_TAG EXP-2026-015_prefill_translation_r1; copied to the main tree as a new file (sha256 29a8e10e...).
+- Design: I12 at t = 501, x = a S + b eps, Y_hat = (x - b h) / a, masked x0 loss on O. Arms A-D start from one common
+  init (edit-mask column zeroed before hashing), 500 updates each, matched keyed draws, monitors at 250/500.
+  96 learned units + 4 mask controls from PRE-only inputs (geometry-only scenario commands, no flag or prompt).
+  Scores come from the saved NIfTI against V0 = decode(Y). Student-t df 5 bounds: 98.333 % for the contrasts,
+  95 % for the FV0 utility screen; the B utility gate comes first; labels are drafts.
+- Choices recorded where the card left room:
+  - P1 latents are cached on Drive and hash-checked, so a resumed session trains and generates on the same tensors
+    (a rebuild on another GPU could differ).
+  - Q_DROP with a failed B gate and D_STILL_ADAPTING: INCONCLUSIVE_FOR_USEFUL_RECIPE with the flag in the reason
+    (two card rules overlap here).
+  - No automatic REJECT: REJECT_THIS_RECIPE_WITHIN_BUDGET is left to the researcher's memo; the draft reports
+    worse_beyond_bound as descriptive.
+  - Q_INPUT is ITERATE only when the 98.333 % bounds meet the effect but the direction count or a guard fails.
+  - Worst-case galleries: per arm, the scored learned unit with the largest C MAE (ties: case, then seed), shown
+    under its masked code. Axial stacks: every slab slice at seed 11 in a fixed window around F (box + 8 voxels).
+  - An SD that is zero up to float rounding (sd <= 1e-12 max(1, |mean|)) is DEGENERATE_VARIANCE/CI_NA.
+- Fixed during testing: metric statuses dropped the NA reason ("NA" instead of "NA: measured_under_500"); the
+  adaptation readout hard-coded stages 250/500 and averaged an empty list under the scaled test config (stages now
+  come from the validated monitor_updates; an empty readout raises).
+- Verification: 26 EXP-015 CPU tests PASS (fake UNet/VAE, phantoms, fake Drive; RuntimeWarning as error): config
+  refusals, coefficients, layout, edit column, PRE-only inputs equal to the parent family, flag invariance, edit
+  fields, mask controls, geometry refusals, analytic objective, masked loss, matched draws, OOM retry, CPU next
+  update, decoder/frame/NIfTI, statistics, guards, decision draft, unit metrics, CLI and the notebook audit; an
+  end-to-end P0-P7 run with the dataset files hidden during P4; a resumed session from the P1 cache with nothing
+  recomputed; a tampered endpoint refused; a changed config refused; an interrupted arm ending INCOMPLETE with the
+  run stopped. Ruff 0.17.6 PASS on the modules, CLI and test. CLI --check: 100 planned units, 20 scenario names,
+  a and b equal to the config within 1e-6.
+- NOT RUN: every GPU phase with the real I12 checkpoint; P0/P1 on the real exports (Drive-only); GPU cost, VRAM and
+  determinism benchmarks (skipped at the researcher's request). Drive size: endpoints about 3.4 GB each from the
+  parent's compact checkpoint (about 13.8 GB for four arms); P1 cache and NIfTI sizes not measured. No image viewed.
+- Next: researcher runs the notebook on Colab; the arm-masked rubric comes before opening arm_codes_SEALED.json,
+  then the decision memo.

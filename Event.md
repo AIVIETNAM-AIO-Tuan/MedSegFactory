@@ -2256,3 +2256,18 @@ after run r1.
   whose P5 froze without T/U candidates; its results are not merged into the new run.
 - The new run is r3, all phases with the same config. r2 is skipped because its Drive folder was not checked. r1's
   seed-22/33 and confirmation outputs have been seen, and this is disclosed with r3's P5.
+
+## 2026-12-09 - EXP-2026-015 implementation decisions
+
+- Researcher updated the EXP-2026-015 card and asked to implement it; GPU cost, VRAM and determinism benchmarking are
+  skipped at the researcher's request. Branch exp-2026-015-prefill-translation carries config, modules, CLI and
+  notebook; tests and the card stay outside git.
+- P1 caches (P, S, labels, Y, E, edit, V, O) go to Drive with the P1 group and are hash-checked on resume, so every
+  session of one RUN_TAG uses the same tensors.
+- An arm interrupted mid-training is INCOMPLETE and stops the run; no automatic restart (card §12). A changed config or
+  commit needs a new RUN_TAG.
+- Code assigns draft labels only and never REJECT. With a failed B utility gate all three questions are
+  INCONCLUSIVE_FOR_USEFUL_RECIPE; Q_DROP keeps D_STILL_ADAPTING in its reason (reading of two overlapping card rules,
+  to be confirmed by the researcher).
+- Generation inputs carry geometry-only scenario commands (no placeholder flag or canonical prompts).
+- No GPU, real checkpoint or neural output was run locally; no PROMOTE or quality claim.
