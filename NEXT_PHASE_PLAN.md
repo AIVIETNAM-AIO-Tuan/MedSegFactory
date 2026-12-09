@@ -175,6 +175,6 @@ Ghi theo quyết định của nhà nghiên cứu ngày 2026-12-09. Mục 1–4 
 - **6 ca PRET vai train:** việc gán nhãn để sang giai đoạn sau.
 - **Dự định của nhà nghiên cứu, chưa áp dụng:** khi bác sĩ gán xong đợt 14 ca, dùng ngay 4 ca có `rET` (PRET) trong đợt này, rồi gán thêm ca mới để bù tập đánh giá. Dự định này đụng mục 3 của Bước 3 ở trên, nên cần chốt trước khi làm:
   - 2 ca thuộc 6 ca dev của `r2` và có ảnh tiền phẫu. Dùng để train thì 2 ca này rời tập dev cho tới khi được bù.
-  - 2 ca thuộc 8 ca cùng tuần đang niêm phong, không có chuỗi tiền phẫu. Hai ca này không làm cặp cho bộ sinh được, và mở nhãn của chúng là phá niêm phong của bước test khóa.
+  - 2 ca thuộc 8 ca cùng tuần đang niêm phong. Các ca này thiếu một chuỗi ảnh tiền phẫu nên không có mask tiền phẫu. Hai ca này không làm cặp cho bộ sinh hiện tại được, và mở nhãn của chúng là phá niêm phong của bước test khóa.
 - **Kiểm tra 0** (`EXP-2026-015-INFERENCE-CHECK`, chỉ suy luận, không train): đã duyệt và hiện thực (mã `77266e3`, notebook `ed86d72`), chưa chạy GPU. Nhãn nháp của nó quyết định card `EXP-2026-016` (bridge hoặc bộ lấy mẫu nhiều bước) sẽ thử gì.
 - **D5** vẫn chờ nhà nghiên cứu chốt.

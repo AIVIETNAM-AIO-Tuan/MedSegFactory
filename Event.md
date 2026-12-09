@@ -2291,8 +2291,9 @@ after run r1.
 - Researcher's intention, not applied (question put back to the researcher on 2026-12-09): when the radiologist
   finishes the 14-case set, use its 4 rET (PRET) cases at once and backfill the evaluation set with new labels later.
   2 of the 4 are r2 development pairs with pre-op inputs: using them for training takes them out of development until
-  backfilled. 2 are sealed same-week cases without a pre-op sequence: they cannot be generator pairs, and opening
-  their labels breaks the seal of NEXT_PHASE_PLAN v3 (step 3, item 3). Nothing moves until the researcher answers.
+  backfilled. 2 are sealed same-week cases that lack a pre-op sequence and so have no pre-op mask: they cannot be
+  generator pairs in the current recipe, and opening their labels breaks the seal of NEXT_PHASE_PLAN v3
+  (step 3, item 3). Nothing moves until the researcher answers.
 - Check 0 (EXP-2026-015-INFERENCE-CHECK) runs before any bridge card. With no training, it reads r1's common init,
   inputs and noise out five ways: one pass at t = 501 (r1's readout), DDIM 20 steps from S, the same DDIM from Y
   (oracle control), one pass at t = 201, and r1's arm-B latents. Its draft label decides what card EXP-2026-016
