@@ -1,0 +1,69 @@
+{
+  "version": "prefill-inference-check-v1",
+  "experiment": "EXP-2026-015-INFERENCE-CHECK",
+  "card": "experiments/registry/EXP-2026-015-INFERENCE-CHECK.md",
+  "scope": "RQ1 diagnostic on historical TRAIN cases: the EXP-2026-015 r1 inputs, noise and common-init weights read out by one pass, by 20 deterministic DDIM steps and by an oracle start. No training; not a validation, test, clinical or segmentation result.",
+  "parent": {
+    "experiment_config": "configs/experiments/EXP-2026-015.json",
+    "run_tag": "EXP-2026-015_prefill_translation_r1",
+    "drive_run": ["EXP-2026-015", "prefill_translation"],
+    "backend_commit": "82110d05472f609aa53aea6e0fe17161cbc9f8fa",
+    "notebook_sha256": "0fc54b4e430ceb75a7153befe92277db6b89f9879587cf8c066cf552279ce3b5",
+    "latent_arm": "B",
+    "access": "READ_ONLY: files are fetched by ID with an MD5 check; nothing is uploaded to this folder"
+  },
+  "output": {
+    "drive_run": ["EXP-2026-015", "inference_check"],
+    "default_run_tag": "EXP-2026-015_inference_check_r1"
+  },
+  "cases": ["T15", "T16", "T02", "T06", "T11", "T12", "T13", "T21"],
+  "seeds": [11, 22, 33],
+  "condition": "P",
+  "readouts": {
+    "ONE_PASS_T501": {"weights": "COMMON", "source": "S", "start": 501, "steps": 1, "role": "primary"},
+    "DDIM20_T501": {"weights": "COMMON", "source": "S", "start": 501, "steps": 20, "role": "primary"},
+    "ORACLE_DDIM20_T501": {"weights": "COMMON", "source": "Y", "start": 501, "steps": 20, "role": "oracle_control"},
+    "ONE_PASS_T201": {"weights": "COMMON", "source": "S", "start": 201, "steps": 1, "role": "descriptive"},
+    "B_R1": {"weights": "R1_ARM_B", "source": "S", "start": 501, "steps": 1, "role": "descriptive"}
+  },
+  "sampler": {
+    "eta": 0.0,
+    "guidance": "none: one conditional forward per step",
+    "anchoring": "none",
+    "clamp": "none",
+    "timesteps": "t_i = start - floor(i * start / steps), i = 0..steps-1; the last step returns the x0 prediction",
+    "noise": "r1 generation noise: M.generation_noise(stream, case, seed, S.shape)"
+  },
+  "metrics": {
+    "frame": "decoded crop -> 1 mm frame by box average (generator_diagnostics_gpu.to_frame), slab only",
+    "valid": "predicted crop coverage & POST valid (FOV, foreground, finite)",
+    "regions": {"TISSUE": ["G", "preserve"], "G": ["G"], "OUTSIDE_F": ["preserve"], "CORE": ["core"]},
+    "primary_region": "TISSUE",
+    "readout": "generator_diagnostics_regions.Comparison texture: detail_yx and roughness_z ratios",
+    "min_voxels": 500
+  },
+  "decision": {
+    "post_fraction_readout": 0.7,
+    "one_vs_ddim_factor": 2.0,
+    "cases_needed": 6,
+    "blur_fraction": 0.5,
+    "oracle_fraction": 0.7,
+    "oversharp_factor": 1.5,
+    "z_factor": 1.5,
+    "training_blur_fraction": 0.5,
+    "cases_required": 8
+  },
+  "figures": {
+    "seed": 11,
+    "window": [0.0, 1.0],
+    "dpi": 110
+  },
+  "tolerances": {
+    "translate_parity_max_abs": 1e-05
+  },
+  "estimates": {
+    "gpu_hours_a100": [1.0, 1.5],
+    "drive_gib": 0.5,
+    "status": "estimates, not measured"
+  }
+}
