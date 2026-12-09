@@ -2271,3 +2271,41 @@ after run r1.
   to be confirmed by the researcher).
 - Generation inputs carry geometry-only scenario commands (no placeholder flag or canonical prompts).
 - No GPU, real checkpoint or neural output was run locally; no PROMOTE or quality claim.
+
+## 2026-12-09 - Temporary 1-week post-op scope; LUMIERE same-week scans as extra images; check 0 before a bridge
+
+- Researcher decisions, 2026-12-09: "khỏi cần thời điểm nữa, giờ tạm thời sinh ảnh hậu phẫu trong 1 tuần sau phẫu
+  thuật. Dùng LUMIERE như thêm nguồn ảnh."; "nhãn tiền phẫu của LUMIERE dùng được"; "6 ca cắt 1 phần đó chờ giai
+  đoạn sau"; "Kiểm 0 trước đi"; "Sửa lại các file md cho tiện".
+- Scope (temporary): the generator's target is a post-op scan within 1 week (<=7 days) of surgery, and timing is not
+  a model input. AGENTS.md §1 and §3 amended (previously <=72 h). Each scan keeps its cohort and timing stratum
+  (<=48 h, >48-72 h, >72 h-7 d, same-week day unknown) in the manifest, and results are reported by stratum. The
+  wider window does not make later scans equivalent for rET assessment.
+- Eligible images now: RHUH-GBM (day 0-3 after surgery) and LUMIERE same-week pairs (0-6 days after the pre-op scan,
+  so at most 6 days after surgery; <72 h by the centre's protocol; day not released). LUMIERE next-week studies stay
+  out: they cannot be shown to be within 1 week of surgery. Export r2 holds 25 accepted training-role LUMIERE pairs
+  (19 CRET, 6 PRET) and 4 development pairs.
+- LUMIERE pre-op DeepBraTumIA labels, renumbered to RHUH IDs, are usable as pre-op inputs (provenance public
+  automated). LUMIERE post-op voxel labels remain unproven.
+- Labelling of the 6 LUMIERE PRET training-role cases is deferred to a later phase.
+- Researcher's intention, not applied (question put back to the researcher on 2026-12-09): when the radiologist
+  finishes the 14-case set, use its 4 rET (PRET) cases at once and backfill the evaluation set with new labels later.
+  2 of the 4 are r2 development pairs with pre-op inputs: using them for training takes them out of development until
+  backfilled. 2 are sealed same-week cases without a pre-op sequence: they cannot be generator pairs, and opening
+  their labels breaks the seal of NEXT_PHASE_PLAN v3 (step 3, item 3). Nothing moves until the researcher answers.
+- Check 0 (EXP-2026-015-INFERENCE-CHECK) runs before any bridge card. With no training, it reads r1's common init,
+  inputs and noise out five ways: one pass at t = 501 (r1's readout), DDIM 20 steps from S, the same DDIM from Y
+  (oracle control), one pass at t = 201, and r1's arm-B latents. Its draft label decides what card EXP-2026-016
+  (bridge or multi-step sampler) tests.
+- Implementation decisions (code 77266e3, notebook ed86d72):
+  - r1 is read only: files are fetched by ID with an MD5 check, and nothing is uploaded into r1. r1 and the parent
+    are bound before any output exists, so a mismatch there writes nothing. A common-init hash that differs from
+    r1's lock, or a model-load error, makes P0 FAILED and the run BLOCKED, on record.
+  - One-step DDIM must equal r1's translate on the first unit (max |diff| <= 1e-5). A failed parity lock found on
+    resume raises again instead of being accepted.
+  - Y of the fit cases comes from r1's P1 cache (hash checked). Y of the dev cases is encoded at check time with the
+    frozen VAE mean, after the PRE-only readouts of that case are done.
+  - The reference galleries (real PRE, FV0, V0, real POST) are separate PNGs that the notebook only lists. The
+    notebook shows the generated galleries and the ratio chart.
+  - Phase status files are published to Drive with completed.jsonl as each phase ends, so a resumed session finds
+    them.

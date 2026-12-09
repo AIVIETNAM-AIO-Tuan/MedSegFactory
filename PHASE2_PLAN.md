@@ -7,6 +7,11 @@ is read as covering the direction and items 9 to 12. It is not read as settling 
 still marked open in section 8; each is confirmed when its package's start is requested.
 Decisions 3 and 5 in section 8 were taken by the researcher on 2026-11-17.
 
+Update 2026-12-09 (researcher decision; details in NEXT_PHASE_PLAN.md §5): the generator's target is, for now, a
+post-op scan within 1 week of surgery, and timing is not a model input (AGENTS.md §1 and §3 amended). The LUMIERE
+same-week tier of section 3 is inside that scope as the stratum `same-week, day unknown`, and LUMIERE pre-op labels are
+usable as pre-op inputs. The next-week and later tiers stay out. Labelling the 6 PRET training-role cases is deferred.
+
 Changes in revision 3, after a literature survey the researcher obtained on 2026-11-21 (a deep-research report, not in
 the repo; its claims are not re-verified here except where a check is named):
 

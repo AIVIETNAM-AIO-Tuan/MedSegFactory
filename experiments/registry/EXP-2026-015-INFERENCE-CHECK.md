@@ -158,7 +158,7 @@ Mô tả thêm (không có ngưỡng): MAE so FV0 trong TISSUE, MAE/SSIM so V0 t
 
 ## Run evidence and decision (complete after experiments)
 
-- Files changed, configs, run IDs, Git SHAs, environment: chưa chạy.
+- Files changed, configs, run IDs, Git SHAs, environment: mã, cấu hình và card ở commit `77266e3`. Notebook `notebooks/RHUH_GBM_Colab_prefill_inference_check.ipynb` ở commit `ed86d72`, ghim vào `77266e3011d06b2cffe6c1752042dd4590b4888e`, RUN_TAG `EXP-2026-015_inference_check_r1`. Branch `exp-2026-015-inference-check` trên fork. Chưa chạy GPU, chưa có run ID.
 - Tests actually run with results; any tests NOT run: xem Progress.md ngày 2026-12-09.
 - Cohort denominators, attempted / valid / accepted generations: chưa chạy.
 - Patient-level baseline-vs-new effect and 95% CI: không áp dụng (n = 8, chẩn đoán).

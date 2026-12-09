@@ -1,6 +1,8 @@
 # Kế hoạch Next Phase — Khóa sổ bộ sinh (`RQ1`), xử lý sai số giải phẫu và cổng sang `Phase 3` (`RQ2`/`RQ3`)
 
 > **Trạng thái:** Bản kế hoạch v3 (2026-11-30), đã tích hợp đầy đủ các góp ý kiểm định (Codex `N01–N13` và review vòng 2) vào nội dung chính, không để marker. Đã ghi nhận chốt của nhà nghiên cứu: **dùng `E4` để giám sát `rET` / `ID 3`** (chỉ chạy sau khi Phiên 0 đo lỗi baseline của `K1` trên thiết kế `R/N`). Chưa sửa code, chưa mở Phase 3, chưa đụng tập test RHUH hay 8 ca LUMIERE cùng tuần thuộc tập test thứ hai. Mọi ngưỡng số dưới đây là **đề xuất kỹ thuật**, cần chốt trước khi đóng băng trong Experiment Card tương ứng.
+>
+> **Cập nhật 2026-12-09:** phạm vi tạm thời là ảnh hậu phẫu trong 1 tuần sau mổ, LUMIERE cùng tuần là nguồn ảnh thêm, kiểm tra 0 chạy trước card bridge; một câu hỏi mở về 4 ca `rET` của đợt bác sĩ gán nhãn. Xem §5.
 
 ---
 
@@ -160,3 +162,19 @@ Ghi nhận chính thức kết quả `eval_K1_r1` vào `experiments/registry/EXP
 | **D3** | Dùng `E4` trên `24` ca RHUH train; xóa `pre-op ID 1` về `0` (ghi rõ tác dụng phụ có thể làm tối `Arm B`, kiểm bằng `cavity retention`, có dự phòng mask loss kênh `ID 1`) | **Đã chốt: Có (chạy sau Phiên 0)** |
 | **D4** | Soạn bản thảo Experiment Card `EXP-2026-011.md` song song với Bước 0 (mục lỗi baseline lấy từ kết quả Phiên 0) | **Đã chốt: Có** |
 | **D5** | Mở nhánh `Real-only` của `RQ3` song song với `EXP-2026-011` hay tạm chờ sau Phiên 0? | **Chờ nhà nghiên cứu chốt** |
+
+---
+
+## 5. Cập nhật 2026-12-09 — phạm vi bộ sinh, dữ liệu LUMIERE và kiểm tra 0
+
+Ghi theo quyết định của nhà nghiên cứu ngày 2026-12-09. Mục 1–4 ở trên giữ nguyên; mục này nói chỗ nào đã đổi.
+
+- **Phạm vi tạm thời:** sinh ảnh hậu phẫu trong 1 tuần (≤ 7 ngày) sau mổ. Thời điểm không phải đầu vào của model. AGENTS.md §1 và §3 đã sửa theo. Manifest vẫn ghi tầng thời điểm của từng ảnh (`<=48 h`, `>48–72 h`, `>72 h–7 d`, `same-week, day unknown`), và kết quả được báo cáo tách theo tầng.
+- **Nguồn ảnh huấn luyện:** RHUH-GBM (ngày 0–3 sau mổ) và cặp LUMIERE cùng tuần (0–6 ngày sau ảnh tiền phẫu; < 72 h theo protocol của trung tâm; ngày cụ thể không công bố). Export `r2` có 25 cặp LUMIERE vai train đã qua kiểm (19 CRET, 6 PRET) và 4 cặp dev. Tầng tuần sau vẫn ngoài phạm vi.
+- **Nhãn tiền phẫu LUMIERE** (DeepBraTumIA, đã đổi mã sang RHUH) dùng được làm đầu vào tiền phẫu, provenance `public automated`. Nhãn voxel hậu phẫu của LUMIERE vẫn chưa được chứng minh.
+- **6 ca PRET vai train:** việc gán nhãn để sang giai đoạn sau.
+- **Dự định của nhà nghiên cứu, chưa áp dụng:** khi bác sĩ gán xong đợt 14 ca, dùng ngay 4 ca có `rET` (PRET) trong đợt này, rồi gán thêm ca mới để bù tập đánh giá. Dự định này đụng mục 3 của Bước 3 ở trên, nên cần chốt trước khi làm:
+  - 2 ca thuộc 6 ca dev của `r2` và có ảnh tiền phẫu. Dùng để train thì 2 ca này rời tập dev cho tới khi được bù.
+  - 2 ca thuộc 8 ca cùng tuần đang niêm phong, không có chuỗi tiền phẫu. Hai ca này không làm cặp cho bộ sinh được, và mở nhãn của chúng là phá niêm phong của bước test khóa.
+- **Kiểm tra 0** (`EXP-2026-015-INFERENCE-CHECK`, chỉ suy luận, không train): đã duyệt và hiện thực (mã `77266e3`, notebook `ed86d72`), chưa chạy GPU. Nhãn nháp của nó quyết định card `EXP-2026-016` (bridge hoặc bộ lấy mẫu nhiều bước) sẽ thử gì.
+- **D5** vẫn chờ nhà nghiên cứu chốt.

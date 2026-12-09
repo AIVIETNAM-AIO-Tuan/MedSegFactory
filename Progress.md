@@ -1831,3 +1831,32 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   parent's compact checkpoint (about 13.8 GB for four arms); P1 cache and NIfTI sizes not measured. No image viewed.
 - Next: researcher runs the notebook on Colab; the arm-masked rubric comes before opening arm_codes_SEALED.json,
   then the decision memo.
+
+## 2026-12-09 - EXP-2026-015 check 0 (inference only): implemented, GPU not run; 1-week scope written into the docs
+
+- Request: "Kiểm 0 trước đi" and "Sửa lại các file md cho tiện", after the scope decisions recorded in Event.md
+  the same day.
+- Branch exp-2026-015-inference-check (from 6a767cf), pushed to the fork only. Code 77266e3: config
+  configs/experiments/EXP-2026-015-INFERENCE-CHECK.json, module rhuh_synthesis/prefill_inference_check.py, CLI
+  scripts/run_prefill_inference_check.py (--check prints the plan; --summarize reads a run folder copied from
+  Drive), card experiments/registry/EXP-2026-015-INFERENCE-CHECK.md (APPROVED). Notebook ed86d72:
+  notebooks/RHUH_GBM_Colab_prefill_inference_check.ipynb, pinned to 77266e3, RUN_TAG
+  EXP-2026-015_inference_check_r1; copied to the main tree as a new file. Tests stay local.
+- Plan from the config (CLI --check): 120 units, 96 generated and 24 read from r1; 1008 UNet forwards per slice over
+  the generated units; DDIM timesteps 501, 476, ..., 26. Estimates, not measured: 1-1.5 GPU hours on an A100, about
+  0.5 GB on Drive.
+- Verification run locally (CPU; fake UNet/VAE, phantoms, fake Drive):
+  - tests/test_prefill_inference_check.py, 9 tests PASS: config equal to the card, 22 changes refused; DDIM schedule;
+    CLI plan; one-step DDIM bitwise equal to translate, and a spy sees the 4-step schedule; exact-noise head and NaN
+    refusal; texture phantoms (blur, noise, z stripes, NA under 500 voxels); decision table and flags; notebook thin
+    and pinned; end to end on a fake r1 (parity bitwise, 10/10 units, noise and B-latent hashes equal to r1's, r1's
+    Drive subtree and local folder unchanged, a resume recomputes nothing, a changed config is refused, a tampered
+    r1 latent makes the run BLOCKED, a changed EXP-015 config is refused before any output).
+  - Whole local suite: 317 passed, 1 deselected (the notebook test, run on its own once the notebook existed: PASS),
+    634.8 s. Ruff 0.17.6 PASS on the module, CLI and test.
+- NOT RUN: the GPU run; the real r1 files (Drive only) and the real I12/VAE, so whether r1 on Drive passes every
+  parity check is not known yet; GPU time and Drive size. No image viewed.
+- Docs: AGENTS.md §1/§3 (1-week scope and strata), Event.md, NEXT_PHASE_PLAN.md §5 with a status pointer,
+  PHASE2_PLAN.md dated note, card Run evidence (commits).
+- Next: the researcher runs the notebook on a Colab GPU; the draft label then decides card EXP-2026-016. Open
+  question to the researcher: the 4 rET cases (Event.md, same day).
