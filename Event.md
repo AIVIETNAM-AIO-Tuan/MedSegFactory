@@ -2310,3 +2310,28 @@ after run r1.
     notebook shows the generated galleries and the ratio chart.
   - Phase status files are published to Drive with completed.jsonl as each phase ends, so a resumed session finds
     them.
+
+## 2026-12-09 - EXP-2026-016: Codex review built in, card approved, implementation decisions
+
+- Researcher: "bạn kiểm thử #commentfromcoex xem, nếu hợp lý thì bỏ vào, nếu không thì thôi. Rồi bắt đầu dựng theo
+  kế hoạch".
+- Codex's C16-01 to C16-16 were each checked against the code and records; all 16 accepted, none rejected. One
+  adjusted: C16-14 offered float16 with a rounding check, or fp32; the card saves uint16 fractions of [0, 1], since
+  the decoded images already lie in [0, 1] (error < 1e-5, float16's size). Markers are not committed.
+- Card EXP-2026-016 APPROVED with decisions 1-8: all five arms, in phases R -> CORE -> SE (R always runs; on an L4 the
+  run can stop after CORE); delta 0.3 f, k = n - 1, cavity level <= 0.5 f, conditions on the same case, a label table
+  with precedence; S_S 10 mm over 8 RAS directions; S_E 2:1:1 ellipsoid, roughness 0.15, sigma 8 mm (uncalibrated);
+  U = valid skeletons dilated 3 mm within the foreground, locked in G; R's parity in f (block > 0.10, flag > 0.03; it
+  was 0.05 / 0.01 raw, and 0.05 raw is 0.21-0.35 f); uint16 frame slabs; fp32.
+- Implementation decisions (code b69af71, notebook 29f42c3):
+  - Phase G computes every case, writes the geometry only after all inputs match test_r1, and locks it
+    (geometry.json, SHA-256 per case) before any GPU unit. A resumed session rebuilds and checks test_r1's inputs and
+    takes the geometry from the lock.
+  - R runs first and its parity with test_r1 is locked. A failed parity blocks CORE and SE and stays failed on
+    resume.
+  - Each unit is saved, read back, scored from the file and published at once. In completed.jsonl the last entry of
+    a key wins; files carry the session number and are never overwritten.
+  - prepare makes a real Drive write, update, read and removal before loading the models. The batch is 6 on GPUs
+    with at least 40 GiB and 3 below; an OOM halves it with the same noise.
+  - The notebook shows generated figures only; the PRE round-trip references are saved to Drive and not shown.
+  - The summary checks a run's arms as a set, because the saved config.json has sorted keys.

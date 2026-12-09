@@ -1860,3 +1860,54 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   PHASE2_PLAN.md dated note, card Run evidence (commits).
 - Next: the researcher runs the notebook on a Colab GPU; the draft label then decides card EXP-2026-016. Open
   question to the researcher: the 4 rET cases (Event.md, same day).
+
+## 2026-12-09 - EXP-2026-016 K1 skeleton test: Codex review built in, card approved, implemented; GPU not run
+
+- Request: "bạn kiểm thử #commentfromcoex xem, nếu hợp lý thì bỏ vào, nếu không thì thôi. Rồi bắt đầu dựng theo kế
+  hoạch".
+- Codex review C16-01 to C16-16: each comment checked against the code and records (50-step schedule, the suffix from
+  t = 501 has 26 steps; test_r1's brain - mu is 0.142-0.237 raw; test_r1's record notes uncommitted workspace
+  changes; decode_images clamps; module hashes differ between the trees; the frame is 155 x 256 x 256 at 1 mm; Kang
+  section 2.2 does not state the start). All 16 accepted and built into the card; C16-14 adjusted (uint16 fractions
+  of [0, 1] instead of float16, error < 1e-5). No marker committed; the annotated card stays private in
+  data/RHUH-GBM/qc/exp016_plan_review_20261209_r1/. Card APPROVED (decisions 1-8).
+- Branch exp-2026-016-k1-skeleton (from 38ac83b), pushed to the fork only. Code b69af71: the card, config
+  configs/experiments/EXP-2026-016.json, rhuh_synthesis/skeleton_geometry.py (skeletons, U, regions, NA, dark-fill
+  baseline; PRE only, CPU), rhuh_synthesis/skeleton_test.py (config, arms, f-scaled metrics, R parity, decision
+  rules, summary), rhuh_synthesis/skeleton_test_run.py (Colab run: models, Drive, identity, completed.jsonl, resume,
+  figures, publishing), CLI scripts/run_skeleton_test.py (--check prints the plan; --summarize reads a run folder
+  copied from Drive). sampling.py, localized_wiring.py and cavity_test.py unchanged. Notebook 29f42c3:
+  notebooks/RHUH_GBM_Colab_k1_skeleton_test.ipynb, pinned to b69af71, RUN_TAG EXP-2026-016_k1_skeleton_r1. Card and
+  notebook copied to the main tree (the annotated main-tree card was backed up first, hash checked). Tests stay
+  local.
+- Plan from the config (CLI --check): at most 105 units, 21 R (26 DDIM steps from t = 501) and 84 noise-arm units
+  (50 steps from t = 981), seeds 11/22/33, phases G -> R -> CORE -> SE. Estimates, not measured: about 2 h on a G4 at
+  batch 6; about 8-10 h on an L4 at batch 3. The notebook prints each unit's time and peak memory and, after the
+  first unit of each kind, a projection of the time left.
+- Verification run locally (CPU):
+  - tests/test_skeleton_test.py (local only; SHA-256 a66ac6f27e5266d7f11a4d606b699efc8b87f054f4fe172cd97c15fe01244c34):
+    38 passed in 36.45 s with `python -m pytest -q tests/test_skeleton_test.py -p no:cacheprovider` (Python 3.10,
+    torch 2.13 CPU, diffusers 0.40). Covered: a tiny real UNet over a partial region with t_start None and a fixed
+    mask (Gaussian inside and q(PRE, 981) outside at the first step, mask q(S, 0) at timestep 0, row order and CFG,
+    outside equal to the source latent at the end, inputs untouched); batch 6 -> 3 on OOM keeps the noise with a
+    fresh scheduler; geometry (valid, NA, deterministic); decision rules incl. Codex's counterexamples, no
+    overlapping labels; normalization and empty denominators; rescoring from saved arrays; end to end over three
+    sessions with a fake Drive (parity pass, INCOMPLETE before SE, a failed SE blocks only the shape reading and is
+    retried on resume, no file rewritten, append-only index, geometry from the lock on resume, no item name in any
+    output, reference figures saved and not shown, a tampered record caught, --summarize writes nothing, an identity
+    mismatch refused, a failed parity stays blocked, an input mismatch fails G with no lock); the notebook is pinned
+    and thin.
+  - Ruff 0.17.6 (--line-length 120) clean on the three modules, the CLI, the test and the notebook.
+  - Phase G as committed, on the 3 RHUH validation cases (PRE only, nothing written): inputs equal test_r1's (V2's
+    level differs by 1.5e-8 raw, under the 1e-6 tolerance); N0/SK/SS/SE all valid, no NA; K in slab 1.31 / 6.73 /
+    11.80 ml, U 5.18 / 17.13 / 27.35 ml; about 33 s per case.
+- Bugs found and fixed before the commit: a run's config.json is key-sorted, so the arm-order check refused it in
+  --summarize (now a set check, tested); a resume on the same VM after a failed G would have hit exclusive-create on
+  the geometry files (now written only after every case matches test_r1; an equal existing file is kept); a second
+  publish_pending in one session would have clashed on the manifest name (now suffixed).
+- NOT RUN: the GPU run; phase G on the 4 LUMIERE development cases (exports not on this laptop; phase G checks them
+  on Colab before any GPU unit); the Drive preflight; loading the real K1, VAE and CLIP. No image viewed for this
+  experiment.
+- Next: the researcher runs the notebook on a Colab GPU (on an L4 it can stop after CORE and resume for SE); then the
+  draft labels and the generated figures are reviewed. Still waiting on the researcher: recording check 0 r1's
+  results in its card, Progress and Event; the 4 rET cases.
