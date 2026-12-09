@@ -1,0 +1,67 @@
+{
+  "experiment": "EXP-2026-016",
+  "version": "k1-skeleton-v1",
+  "card": "experiments/registry/EXP-2026-016.md",
+  "approved": "2026-12-09: the researcher approved decisions 1-8 with Codex's review C16-01..C16-16 built in, and asked to start building",
+  "scope": "inference-only diagnostic of K1 on the 7 development cases of test_r1 (3 RHUH validation, 4 LUMIERE development); no training, no test case, pre-op inputs only; not a validation and not a clinical claim",
+  "parent": {
+    "k1": {"drive_run": ["EXP-2026-010", "train", "K1_r1"], "record_sha256": "365501817fb08a2e786cdfb9aa9c0dc82969fb58f1721bed866d9ae702296855",
+           "weights_sha256": "7b52215cd14c398a10888ada651fae82c97f4ddac2b1c1245342886d5533c507", "step": 1000},
+    "test_r1": {"drive_run": ["EXP-2026-010", "test", "test_r1"], "record": "k1_test_record.json",
+                "record_sha256": "560967d23cf7f2802597adcfbb6555ac4fb7c72a43775483e9f97de7f3360cc3",
+                "cavity_test_sha256": "3fc624f1483c530527de7eb625b854a224ddcfb6c3ff37f965dda08095bc89d9"},
+    "lumiere_run": ["LUMIERE_derived", "EXP-2026-005", "r2"],
+    "rhuh_dataset": ["RHUH-GBM", "synthesis", "EXP-2026-001"]
+  },
+  "models": {"sd_repo": "stable-diffusion-v1-5/stable-diffusion-v1-5", "msf_repo": "JohnWeck/StableDiffusion",
+             "msf_file": "checkpoint-300.pth", "precision": "fp32"},
+  "frozen_configs": {
+    "EXP-2026-001": "configs/experiments/EXP-2026-001.json",
+    "EXP-2026-010": "configs/experiments/EXP-2026-010.json",
+    "EXP-2026-008_d2": "configs/experiments/EXP-2026-008_d2.json"
+  },
+  "seeds": [11, 22, 33],
+  "phases": ["G", "R", "CORE", "SE"],
+  "arms": {
+    "R": {"sampler": "localized", "image": "level_start", "t_start": "main", "mask_stream": "fixed", "mask": "cavity_core",
+          "scenario": "cavity", "region": "E", "phase": "R", "steps": 26},
+    "N0": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "N0",
+           "scenario": "skeleton", "region": "U", "phase": "CORE", "steps": 50},
+    "SK": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "SK",
+           "scenario": "skeleton", "region": "U", "phase": "CORE", "steps": 50},
+    "SS": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "SS",
+           "scenario": "skeleton", "region": "U", "phase": "CORE", "steps": 50},
+    "SE": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "SE",
+           "scenario": "skeleton", "region": "U", "phase": "SE", "steps": 50}
+  },
+  "geometry": {
+    "erode_mm": 1.5,
+    "min_region_voxels": 30,
+    "u_dilate_mm": 3.0,
+    "shift": {"mm": 10.0, "directions": ["A", "AR", "R", "PR", "P", "PL", "L", "AL"], "min_kept_fraction": 0.9, "bright_f": 0.5},
+    "ellipse": {"ratio": [2.0, 1.0, 1.0], "roughness": 0.15, "sigma_mm": 8.0, "seed_base": 2026, "volume_tolerance": 0.02,
+                "max_iterations": 60, "max_tau": 16.0, "pca_degenerate_ratio": 1.05, "fallback_axis": "RAS x"}
+  },
+  "metrics": {
+    "dark_f": 0.5,
+    "tissue_skeleton_distance_mm": 3.0,
+    "bright_f": 1.5,
+    "drift_distance_mm": 10.0,
+    "seam_shell_voxels": 2,
+    "seam_floor": 1e-6,
+    "pearson_min_voxels": 30
+  },
+  "decision": {"delta_f": 0.3, "level_max_f": 0.5, "min_cases": 5},
+  "flags": {"seam_ratio": 1.5, "anchor_drift_f": 0.02, "dark_without_label_f": 0.5},
+  "parity": {"block_f": 0.10, "flag_f": 0.03, "min_scale_raw": 0.05, "readout_max_abs_raw": 1e-4, "level_max_abs_raw": 1e-6},
+  "batch": {"large_gpu_gib": 40, "large": 6, "small": 3},
+  "figures": {"seed": 11, "axial_quantiles": [0.25, 0.5, 0.75], "window_f": [-0.5, 2.0], "margin_mm": 12, "panel_inches": 2.6, "dpi": 110},
+  "storage": {"images": "frame slab, uint16 fractions of [0, 1] (pilot.save_stack); metrics from the re-read file"},
+  "output": {"drive_base": ["RHUH-GBM", "synthesis"], "drive_run": ["EXP-2026-016"], "expect_in_base": ["EXP-2026-001"]},
+  "estimates": {
+    "units": "105: 21 R (26 DDIM steps) and 84 noise-arm units (50 steps)",
+    "measured_reference": "test_r1: 84 units of 26 steps in 3481 s, peak 23.97 GiB at batch 6 (RTX PRO 6000 Blackwell)",
+    "G4_hours": "about 2 (estimate)",
+    "L4_hours": "about 8-10 at batch 3 (estimate from FP32 and bandwidth ratios, not measured)"
+  }
+}
