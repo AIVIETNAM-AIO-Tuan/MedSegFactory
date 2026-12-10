@@ -42,6 +42,11 @@ the sampler runs exactly as described above.
   noisier image row also occurs in training; this justifies testing the fixed mask, not its effect. The scheduler
   still takes one joint step on both streams, and the mask rows are then reset. The returned mask is the clean
   source mask latent.
+- With ``edit.mask_release_t`` as well (EXP-2026-017 arm J), the mask is fixed as above until that timestep. At the
+  start of its step, once, the mask rows are set to the source mask noised to that timestep with the stored mask
+  noise (no new noise; the scheduler is not restarted), and the image latents stay as the previous step left them.
+  From there on the run is the free mask stream: mask rows at the image's timestep, anchored outside the mask region,
+  the clean source mask there after the last step; the returned mask is the generated one.
 - Localized editing runs with the frozen DDIM configuration only (``model.reference_ddim_scheduler``, epsilon
   prediction), the configuration it is tested with. Its source latents and base noise must be finite floating-point
   tensors, and non-finite output latents stop the run, so that the final composition cannot hide them.
@@ -72,6 +77,9 @@ class LocalizedEdit:
     - ``t_start``: one of the scheduler's timesteps, or None to start from noise at the first one.
     - ``fixed_mask``: the mask rows hold ``source_mask`` noised to timestep 0 (with ``base_noise[B:]``), at
       timestep 0, throughout; the returned mask is ``source_mask``.
+    - ``mask_release_t`` (with ``fixed_mask`` only): a timestep of the run after its first one, where the fixed mask
+      is released once and denoises with the image from then on (module docstring). Last field, so that positional
+      constructions of the earlier fields keep their meaning; None keeps every earlier run unchanged.
     """
 
     source_image: torch.Tensor
@@ -81,6 +89,7 @@ class LocalizedEdit:
     mask_region: torch.Tensor
     t_start: Optional[int] = None
     fixed_mask: bool = False
+    mask_release_t: int | None = None
 
 
 def latent_support(region, cell=8):
@@ -150,6 +159,27 @@ def _start_index(timesteps, t_start):
     if not len(hits):
         raise ValueError(f"t_start={t_start} is not one of the scheduler's timesteps {timesteps.tolist()}")
     return int(hits[0])
+
+
+def _release_t(edit, timesteps):
+    """``edit.mask_release_t`` checked against the run's ``timesteps`` (already cut at ``t_start``), or None.
+
+    It needs ``fixed_mask`` and must be one of these timesteps after the first, so that the release happens exactly
+    once, at the start of a step, with at least one fixed step before it.
+    """
+    if edit.mask_release_t is None:
+        return None
+    if not edit.fixed_mask:
+        raise ValueError("mask_release_t releases a fixed mask: set fixed_mask as well")
+    if isinstance(edit.mask_release_t, bool):
+        raise TypeError("mask_release_t must be an integer timestep, not a bool")
+    release = operator.index(edit.mask_release_t)
+    hits = (timesteps == release).nonzero().flatten()
+    if not len(hits):
+        raise ValueError(f"mask_release_t={release} is not one of the run's timesteps {timesteps.tolist()}")
+    if int(hits[0]) == 0:
+        raise ValueError(f"mask_release_t={release} is the run's first timestep: no fixed step would come before it")
+    return release
 
 
 @torch.no_grad()
@@ -231,6 +261,7 @@ def sample_pairs(
     scheduler.set_timesteps(num_inference_steps, device=device)
     shape = (2 * batch, latent_channels, height, width)
     timesteps = scheduler.timesteps
+    release = None
     if edit is not None:
         if initial_latents is not None:
             raise ValueError("Pass either initial_latents or edit, not both")
@@ -241,6 +272,7 @@ def sample_pairs(
             raise ValueError(f"Localized editing runs with the frozen DDIM configuration only; differs in {mismatches}")
         local = _checked_edit(edit, (batch, latent_channels, height, width), device, dtype)
         timesteps = timesteps[_start_index(timesteps, edit.t_start):]
+        release = _release_t(edit, timesteps)
         source = torch.cat([local["source_image"], local["source_mask"]], dim=0)
         if edit.t_start is None:
             latents = local["base_noise"] * scheduler.init_noise_sigma
@@ -263,6 +295,11 @@ def sample_pairs(
         if edit is not None:  # outside the regions, the source noised to this timestep with the same noise
             anchor = _noised(scheduler, source, local["base_noise"], t)
             image_latents = torch.where(local["image_region"], image_latents, anchor[:batch])
+            if fixed and release is not None and int(t) == release:
+                # Released here, once: the mask rows become the source mask noised to t with the stored mask noise
+                # (``anchor``'s mask half); the image latents stay as the previous step left them.
+                fixed = False
+                mask_latents = anchor[batch:]
             if fixed:
                 mask_latents = fixed_rows
             else:
@@ -389,6 +426,7 @@ def sample_sequence(
     else:
         latents = _noised(scheduler, source, local["base_noise"], timesteps[0])
     fixed = edit.fixed_mask
+    release = _release_t(edit, timesteps)
     fixed_rows = _noised(scheduler, local["source_mask"], local["base_noise"][length:], 0) if fixed else None
     image_latents, mask_latents = latents[:length], latents[length:]
     step_kwargs = _extra_step_kwargs(scheduler, None)
@@ -397,6 +435,9 @@ def sample_sequence(
     for t in timesteps:
         anchor = _noised(scheduler, source, local["base_noise"], t)
         image_latents = torch.where(local["image_region"], image_latents, anchor[:length])
+        if fixed and release is not None and int(t) == release:  # released once, as in ``sample_pairs``
+            fixed = False
+            mask_latents = anchor[length:]
         if fixed:
             mask_latents = fixed_rows
         else:

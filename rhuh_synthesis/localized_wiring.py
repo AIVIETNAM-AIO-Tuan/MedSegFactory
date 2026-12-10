@@ -193,6 +193,24 @@ def mask_response(d_pieces, d_control, w6e_piece_means, tolerance):
 
 # ---------------------------------------------------------------------------------------------- sampling ----
 
+def mask_stream(spec, label=""):
+    """``(fixed_mask, mask_release_t)`` of an arm spec for ``LocalizedEdit``.
+
+    ``"fixed"`` holds the arm's mask throughout; ``"released"`` (EXP-2026-017 arm J) holds it until
+    ``spec["mask_release_t"]`` and then lets it denoise with the image; anything else (``"free"``, or no key) lets it
+    denoise from the start, as before. A release time on another stream is refused.
+    """
+    stream = spec.get("mask_stream")
+    if stream == "released":
+        release = spec.get("mask_release_t")
+        if release is None or isinstance(release, bool):
+            raise ValueError(f"{label}: a released mask stream needs an integer mask_release_t")
+        return True, int(release)
+    if spec.get("mask_release_t") is not None:
+        raise ValueError(f"{label}: mask_release_t belongs to mask_stream 'released' only, not {stream!r}")
+    return stream == "fixed", None
+
+
 class SlabSampler:
     """One patient's slab on the working grid: encoded conditions, sources, prompts and latent supports."""
 
@@ -317,9 +335,10 @@ class SlabSampler:
                     full = regions == "full"
                     image_region = torch.full_like(self.support["image_region"][rows], full)
                     mask_region = torch.full_like(self.support["mask_region"][rows], full)
+                fixed, release = mask_stream(spec, label)
                 edit = LocalizedEdit(self.sources[spec["image"]][rows], self.mask_sources[spec["mask"]][rows],
                                      chunk_noise, image_region, mask_region,
-                                     None if regions == "full" else t_start, spec.get("mask_stream") == "fixed")
+                                     None if regions == "full" else t_start, fixed, release)
                 result = sample_pairs(unet, scheduler, z_pre, m_pre, image_text, empty, mask_text, empty,
                                       num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, edit=edit)
             decoded_images, decoded_masks = decode_pair(self.vae, result[0], result[1], mask_codec=self.codec)
@@ -343,8 +362,9 @@ class SlabSampler:
         image_text, mask_text = embed([prompts[r][0] for r in rows]), embed([prompts[r][1] for r in rows])
         empty = embed([""] * n)
         image_region, mask_region = self._regions(spec["sampler"], regions, rows)
+        fixed, release = mask_stream(spec, label)
         edit = LocalizedEdit(self.sources[spec["image"]], self.mask_sources[spec["mask"]], noise, image_region,
-                             mask_region, None if regions == "full" else t_start, spec.get("mask_stream") == "fixed")
+                             mask_region, None if regions == "full" else t_start, fixed, release)
         step = None
         if tv is not None:
             cells = torch.as_tensor(np.asarray(tv["cells"], bool))

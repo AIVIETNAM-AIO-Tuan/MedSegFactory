@@ -1,0 +1,90 @@
+{
+  "experiment": "EXP-2026-017",
+  "version": "k1-skeleton-fixes-v1",
+  "card": "experiments/registry/EXP-2026-017.md",
+  "approved": "2026-12-10: the researcher approved rev 3 (decisions 1-10, Codex C17-01..13 and C17-R2-01..08 built in) and asked to start building",
+  "scope": "inference-only diagnostic of K1 on the 7 development cases of test_r1 (3 RHUH validation, 4 LUMIERE development); no training, no test case, pre-op inputs only; synthetic scenario masks; J's labels are synthetic labels of mixed origin, not ground truth; not a validation and not a clinical claim",
+  "parent": {
+    "k1": {"drive_run": ["EXP-2026-010", "train", "K1_r1"], "record_sha256": "365501817fb08a2e786cdfb9aa9c0dc82969fb58f1721bed866d9ae702296855",
+           "weights_sha256": "7b52215cd14c398a10888ada651fae82c97f4ddac2b1c1245342886d5533c507", "step": 1000},
+    "test_r1": {"drive_run": ["EXP-2026-010", "test", "test_r1"], "record": "k1_test_record.json",
+                "record_sha256": "560967d23cf7f2802597adcfbb6555ac4fb7c72a43775483e9f97de7f3360cc3",
+                "cavity_test_sha256": "3fc624f1483c530527de7eb625b854a224ddcfb6c3ff37f965dda08095bc89d9"},
+    "r1": {"drive_run": ["EXP-2026-016", "EXP-2026-016_k1_skeleton_r1"], "manifest": "manifest_session1.json",
+           "manifest_sha256": "4dc78b1a1372c8266d2a9a3f339b4caca44f8a0e20af120166086ec14a40c434",
+           "identity_sha256": "30d14aa969bdf0d31bae9bd68aa5a5e19232147c597ce95b75edff7510abfa67",
+           "config_sha256": "10689efe8bad235dc98aebbe38a8a7eddc32f83e66b6b0405a519286fb6cbcd9",
+           "geometry_sha256": "8dc2147e090f579d43b326863e38e564b4e8c31d466bc47f31ce7f490f45127d",
+           "completed_sha256": "e280bef296c4a3fc8ee288ac9e8e3ecb8483c6f91bd14de2d7b0d9484089910c",
+           "arm": "SK", "session": 1},
+    "lumiere_run": ["LUMIERE_derived", "EXP-2026-005", "r2"],
+    "rhuh_dataset": ["RHUH-GBM", "synthesis", "EXP-2026-001"]
+  },
+  "models": {"sd_repo": "stable-diffusion-v1-5/stable-diffusion-v1-5", "msf_repo": "JohnWeck/StableDiffusion",
+             "msf_file": "checkpoint-300.pth", "precision": "fp32"},
+  "frozen_configs": {
+    "EXP-2026-001": "configs/experiments/EXP-2026-001.json",
+    "EXP-2026-010": "configs/experiments/EXP-2026-010.json",
+    "EXP-2026-008_d2": "configs/experiments/EXP-2026-008_d2.json",
+    "EXP-2026-016": "configs/experiments/EXP-2026-016.json"
+  },
+  "seeds": [11, 22, 33],
+  "phases": ["G", "V", "CTJE", "Z", "B"],
+  "arms": {
+    "C": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "C",
+          "scenario": "skeleton", "region": "C", "noise_rho": 0.0, "phase": "CTJE", "steps": 50},
+    "Z": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "C",
+          "scenario": "skeleton", "region": "C", "noise_rho": 0.9, "phase": "Z", "steps": 50},
+    "B": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "C",
+          "scenario": "skeleton", "region": "B", "noise_rho": 0.0, "phase": "B", "steps": 50},
+    "E": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "E",
+          "scenario": "skeleton", "region": "C", "noise_rho": 0.0, "phase": "CTJE", "steps": 50},
+    "T": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "fixed", "mask": "T",
+          "scenario": "pieces", "region": "C", "noise_rho": 0.0, "phase": "CTJE", "steps": 50},
+    "J": {"sampler": "localized", "image": "copy", "t_start": null, "mask_stream": "released", "mask_release_t": 501,
+          "mask": "T", "scenario": "pieces", "region": "C", "noise_rho": 0.0, "phase": "CTJE", "steps": 50}
+  },
+  "geometry": {"erode_mm": 1.5, "min_region_voxels": 30, "u_dilate_mm": 3.0, "tissue_exclude_mm": 1.0, "near_mm": 5.0,
+               "pieces_exclude_mm": 2.0, "oedema_exclude_mm": 2.0, "rim_mm": 5.0, "seam_keep_away_mm": 2.0,
+               "out_band_mm": 3.0},
+  "oedema": {
+    "volume_ml": [0.02, 13.54], "cap_mm": 28.0, "sigma_mm": 6.0, "border_mode": "nearest", "seed_base": 2026,
+    "A_mm": 15.0,
+    "calibration": {
+      "A_grid_mm": [0, 5, 10, 15, 20], "seed_base": 9000, "slab_slices": 12, "near_mm": 5.0, "min_voxels": 30,
+      "roster_size": 24,
+      "roster": "the 24 accepted RHUH training cases: export_v1/train within the frozen train role, minus the acceptance policy's excluded_training",
+      "reference": {"c_star": 0.450, "d_star_mm": 7.84, "s_c": 0.735, "s_d_mm": 11.88, "s_c_floor": 0.05,
+                    "s_d_floor_mm": 1.0, "c_range": [0.074, 0.809], "d_range_mm": [4.29, 16.16],
+                    "source": "feasible-domain oedema of 22 accepted training cases with >= 30 voxels, 2026-12-10 (card §1, C17-R2-07)"},
+      "record": "data/EXP-2026-017/oedema_calibration_20261210.json (local; per-case source hashes, not committed)",
+      "record_sha256": "b5e42e5e4904b06bbf3bc23e22d02249890cdc0f2773e269e7066e24597e0fcb"
+    }
+  },
+  "pieces": {"seed_base": 2026, "seed_region": "slab"},
+  "metrics": {"dark_f": 0.5, "bright_f": 1.5, "drift_distance_mm": 10.0, "seam_shell_voxels": 2, "seam_floor": 1e-6,
+              "yx_floor": 1e-6, "pearson_min_voxels": 30, "window_f": [-0.5, 2.0], "ssim_sigma": 1.5, "piece_half": 0.5},
+  "vae": {"dice_min": 0.8, "piece_retention_flag": 0.5},
+  "decision": {
+    "guard_level_f": 0.5, "guard_delta_f": 0.15, "min_cases": 5,
+    "z": {"zeta_min": 1.5, "r_z_max": 0.67, "r_yx_range": [0.8, 1.25]},
+    "b": {"sigma_max": 1.5},
+    "e": {"d_min_f": 0.05},
+    "t": {"m_min_f": 1.5, "delta_min_f": 0.5},
+    "j": {"rho1_min": 0.8, "a1_gain_min": 0.05, "rho3_min": 0.5, "p3_min": 0.5, "b3_min_f": 1.5},
+    "bright": {"ratio_max": 0.5, "c_min_ml": 0.05, "min_cases": 5}
+  },
+  "flags": {"seam_ratio": 1.5, "anchor_drift_f": 0.02},
+  "parity": {"round_trip_p99_f": 0.01, "min_scale_raw": 0.05, "level_max_abs_raw": 1e-6, "readout_max_abs_raw": 1e-4},
+  "batch": {"large_gpu_gib": 40, "large": 6, "small": 3},
+  "figures": {"seed": 11, "axial_quantiles": [0.25, 0.5, 0.75], "window_f": [-0.5, 2.0], "margin_mm": 12,
+              "panel_inches": 2.6, "dpi": 110},
+  "storage": {"images": "frame slab, uint16 fractions of [0, 1], with the decoded labels (pilot.save_stack); metrics from the re-read file"},
+  "output": {"drive_base": ["RHUH-GBM", "synthesis"], "drive_run": ["EXP-2026-017"], "expect_in_base": ["EXP-2026-001"]},
+  "estimates": {
+    "units": "126: 6 arms x 7 cases x 3 seeds, 50 DDIM steps each",
+    "measured_reference": "EXP-2026-016 r1 on an A100: median 126 s per 50-step unit at batch 6, peak about 24 GiB",
+    "A100_hours": "about 4.7 (4.4 sampling), an estimate",
+    "L4_hours": "about 11-13 at batch 3, an estimate on an estimate (L4 not measured)"
+  }
+}
