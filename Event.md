@@ -2335,3 +2335,24 @@ after run r1.
     with at least 40 GiB and 3 below; an OOM halves it with the same noise.
   - The notebook shows generated figures only; the PRE round-trip references are saved to Drive and not shown.
   - The summary checks a run's arms as a set, because the saved config.json has sorted keys.
+
+## 2026-12-10 - EXP-2026-017: Codex round two built in, card approved, implementation decisions
+
+- Researcher: "bạn duyệt nốt các comment đi, được thì cho vào, khopgn6t hì thôi rồi bắt đầu triền khai".
+- C17-R2-01 to C17-R2-08 were each checked against the code and data; all 8 accepted, none rejected (card review
+  record). The researcher's choices stay: arm J, no arm P, random oedema.
+- Implementation decisions (code b38375b, notebook c7e6e8c):
+  - J: LocalizedEdit.mask_release_t, an optional last field. Steps 981 to 521 run as T; at t = 501 the mask rows are
+    reset once to q(scenario, 501) with the stored mask noise, then denoised with the image. None keeps the fixed
+    path unchanged.
+  - Oedema A = 15 mm, locked from the calibration record; the record's SHA-256 is in the config.
+  - r1 is bound by its manifest's SHA-256, then every r1 file against the manifest. Code hashes are compared with raw
+    or LF line ends, because this laptop checks out CRLF and Colab LF.
+  - Phase G must rebuild r1's inputs exactly; a failed ID 1 in phase V blocks the run for good.
+  - A failed unit of any arm but C is recorded and the phase goes on; a failed C unit blocks the run; J waits for T of
+    the same seed; a resumed session retries failed units; no file is rewritten.
+  - The worst case shown at every seed is chosen per arm by its primary quantity and signed margin; NA counts as the
+    worst.
+  - Units of cases outside an arm's denominator still run (descriptive) and never count toward a label.
+  - Axis 1 runs locally only (--axis1) and writes a JSON once. Its reference is the real post-op scans of the 24
+    accepted training cases, each with its own level.

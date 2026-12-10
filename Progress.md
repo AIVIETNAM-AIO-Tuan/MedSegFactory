@@ -1911,3 +1911,43 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Next: the researcher runs the notebook on a Colab GPU (on an L4 it can stop after CORE and resume for SE); then the
   draft labels and the generated figures are reviewed. Still waiting on the researcher: recording check 0 r1's
   results in its card, Progress and Event; the 4 rET cases.
+
+## 2026-12-10 - EXP-2026-017 skeleton fixes: Codex round two built in, card approved, implemented; GPU not run
+
+- Request: "bạn duyệt nốt các comment đi, được thì cho vào, khopgn6t hì thôi rồi bắt đầu triền khai" (review the
+  remaining comments, build in the valid ones, then implement).
+- Codex round two (C17-R2-01 to C17-R2-08) was checked against the code and data; all 8 were valid and are built into
+  card rev 3 (round one, C17-01 to C17-13, went into rev 2 the same day). No marker committed. Card APPROVED rev 3:
+  arms C, Z, B, E, T, J, one change each against the control C.
+- Branch exp-2026-017-skeleton-fixes (from 36120bc), pushed to the fork only. Code b38375b: the card, config
+  configs/experiments/EXP-2026-017.json, sampling.py (optional LocalizedEdit.mask_release_t; None keeps the old
+  fixed-mask path), localized_wiring.py (mask_stream "released" on the chunk and whole-slab paths),
+  rhuh_synthesis/skeleton_fixes.py (CPU core: regions, oedema rule, pieces, readouts, VAE check, denominators,
+  decisions), rhuh_synthesis/skeleton_fixes_run.py (Colab run: K1, test_r1 and r1 bound read only by SHA-256, phases
+  G, V, CTJE, Z, B with resume, figures, report, axis 1 on a downloaded folder), rhuh_synthesis/cavity_morphology.py
+  (axis 1), CLI scripts/run_skeleton_fixes.py (--check, --calibrate-oedema, --summarize, --axis1). Notebook c7e6e8c:
+  notebooks/RHUH_GBM_Colab_k1_skeleton_fixes.ipynb, pinned to b38375b, RUN_TAG EXP-2026-017_k1_skeleton_fixes_r1.
+  Card and notebook copied to the main tree. Tests stay local.
+- Plan from the config (CLI --check): 126 units of 50 DDIM steps (CTJE 84, Z 21, B 21), seeds 11/22/33, phases
+  G -> V -> CTJE -> Z -> B. Estimates, not measured: about 4.7 h on an A100 (r1's 126 s per unit); about 11-13 h on an
+  L4 at batch 3 (L4 not measured).
+- Oedema rule calibration (CPU, pre-op labels of the 24 accepted RHUH training cases): A locked at 15 mm (Q 1.17 /
+  1.04 / 0.56 / 0.25 / 0.34 for A = 0 / 5 / 10 / 15 / 20 mm). At 15 mm: median c 0.635 against 0.450 (the generated
+  shell covers more of the core surface than real oedema), median d 7.80 against 7.84 mm, 21/24 cases inside both
+  P5-P95 ranges. Record data/EXP-2026-017/oedema_calibration_20261210.json (local), its SHA-256 in the config.
+- Verification run locally (CPU; Python 3.10.11, torch 2.13 CPU, diffusers 0.40):
+  - The four card test files (local only; hashes in the card) passed: 23 + 20 + 18 + 14 = 75 tests. The whole tests/
+    folder: 430 passed, 1 deselected in 688 s; the deselected notebook-pin test passed on its own after pinning.
+  - Ruff 0.17.6 clean on the new files. sampling.py and localized_wiring.py keep 6 findings that exist at 36120bc.
+  - Phase G as committed, on the 3 RHUH validation cases against the downloaded r1 folder and test_r1's record:
+    r1 binds; the geometry code equals r1's; C's mask equals r1 SK's, the valid voxels and Kc equal r1's, slab, level
+    and prompts equal; no problem. V2's random oedema is 0.128 ml, so O_U has fewer than 30 voxels and E is NA for V2
+    by the input-locked rule.
+  - Axis 1 reproduces the exploratory script (largest relative difference 2.2e-16 on 27 real scans and 60 r1 seed
+    means) and the bright-count reference on the 24 accepted cases (median 25.5, P95 56.1, max 66).
+- NOT RUN: the GPU run (phases V, CTJE, Z, B); phase G on the 4 LUMIERE cases (exports not on this laptop; phase G
+  checks them on Colab before any GPU unit); the Drive preflight; the real K1, VAE and CLIP; the masks through the
+  real VAE. No image viewed for this experiment.
+- Next: the researcher runs the notebook on a Colab GPU (on an L4 it can stop after CTJE and resume for Z and B);
+  then --summarize and --axis1 locally and the image review. Still waiting on the researcher: recording EXP-2026-016
+  r1's label and check 0 r1's results; the 4 rET cases.
