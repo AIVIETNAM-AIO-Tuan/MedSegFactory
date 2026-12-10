@@ -1,8 +1,8 @@
 {
   "experiment": "EXP-2026-017",
-  "version": "k1-skeleton-fixes-v1",
+  "version": "k1-skeleton-fixes-v2",
   "card": "experiments/registry/EXP-2026-017.md",
-  "approved": "2026-12-10: the researcher approved rev 3 (decisions 1-10, Codex C17-01..13 and C17-R2-01..08 built in) and asked to start building",
+  "approved": "2026-12-10: the researcher approved rev 3 (decisions 1-10, Codex C17-01..13 and C17-R2-01..08 built in) and asked to start building; rev 4 (2026-12-10, after r1 stopped at phase V): the researcher approved the phase V ID 1 rule per scenario mask on the condition that no constraint is loosened",
   "scope": "inference-only diagnostic of K1 on the 7 development cases of test_r1 (3 RHUH validation, 4 LUMIERE development); no training, no test case, pre-op inputs only; synthetic scenario masks; J's labels are synthetic labels of mixed origin, not ground truth; not a validation and not a clinical claim",
   "parent": {
     "k1": {"drive_run": ["EXP-2026-010", "train", "K1_r1"], "record_sha256": "365501817fb08a2e786cdfb9aa9c0dc82969fb58f1721bed866d9ae702296855",
@@ -64,7 +64,8 @@
   "pieces": {"seed_base": 2026, "seed_region": "slab"},
   "metrics": {"dark_f": 0.5, "bright_f": 1.5, "drift_distance_mm": 10.0, "seam_shell_voxels": 2, "seam_floor": 1e-6,
               "yx_floor": 1e-6, "pearson_min_voxels": 30, "window_f": [-0.5, 2.0], "ssim_sigma": 1.5, "piece_half": 0.5},
-  "vae": {"dice_min": 0.8, "piece_retention_flag": 0.5},
+  "vae": {"dice_min": 0.8, "piece_retention_flag": 0.5, "id1_run_gate": "C", "id1_failed_cases_max": 1,
+          "id1_rule": "rev 4: ID 1 of mask C failing in any case blocks the run; ID 1 of mask E or T failing in at most id1_failed_cases_max cases makes the arms using that mask (E; T and J) NA in those cases, in more cases those arms are BLOCKED"},
   "decision": {
     "guard_level_f": 0.5, "guard_delta_f": 0.15, "min_cases": 5,
     "z": {"zeta_min": 1.5, "r_z_max": 0.67, "r_yx_range": [0.8, 1.25]},

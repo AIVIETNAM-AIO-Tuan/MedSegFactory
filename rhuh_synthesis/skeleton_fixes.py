@@ -1,6 +1,6 @@
 """EXP-2026-017: fixes of K1's skeleton images and directed co-generation, the CPU part.
 
-Card ``experiments/registry/EXP-2026-017.md`` (APPROVED rev 3, 2026-12-10); settings in
+Card ``experiments/registry/EXP-2026-017.md`` (APPROVED rev 4, 2026-12-10); settings in
 ``configs/experiments/EXP-2026-017.json``. Arrays are [Z, Y, X] on the 1 mm frame with a RAS (x, y, z) affine; every
 mask is built on the full frame and cut to the slab once. Nothing here reads a post-op image or label: the oedema
 rule and the pieces use the pre-op label, the valid voxels, random draws and pooled numbers of the accepted RHUH
@@ -34,7 +34,7 @@ from .scaffold import core_mask, residual_pieces
 from .z_continuity import roughness
 
 CONFIG = "configs/experiments/EXP-2026-017.json"
-VERSION = "k1-skeleton-fixes-v1"
+VERSION = "k1-skeleton-fixes-v2"  # v2: rev 4's phase V ID 1 rule per scenario mask (r1 ran v1)
 ARMS = ("C", "Z", "B", "E", "T", "J")
 PHASES = ("G", "V", "CTJE", "Z", "B")
 PHASE_ARMS = {"CTJE": ("C", "T", "J", "E"), "Z": ("Z",), "B": ("B",)}
@@ -84,6 +84,10 @@ def validate_config(cfg):
     rule = cfg["oedema"]
     if rule["border_mode"] != "nearest" or len(rule["volume_ml"]) != 2:
         raise ValueError("The oedema rule differs from the card")
+    vae = cfg["vae"]
+    most = vae.get("id1_failed_cases_max")
+    if vae.get("id1_run_gate") != "C" or isinstance(most, bool) or most != 1:
+        raise ValueError("The phase V ID 1 rule differs from the card (rev 4)")
     return cfg
 
 
@@ -460,13 +464,33 @@ def vae_check(requested, decoded, masks, cfg):
     out["dice"]["ID2_slab"] = T.dice((req["E"] == OEDEMA_ID) & valid, (dec["E"] == OEDEMA_ID) & valid)
     out["dice"]["ID2_footprint"] = T.dice((req["E"] == OEDEMA_ID) & fp, (dec["E"] == OEDEMA_ID) & fp)
     out["dice"]["ID3_slab"] = T.dice((req["T"] == RET_ID) & valid, (dec["T"] == RET_ID) & valid)
-    out["id1_ok"] = all(ok(out["dice"][f"ID1_{name}"]) for name in ("C", "E", "T"))
+    out["id1_ok_by_mask"] = {name: ok(out["dice"][f"ID1_{name}"]) for name in ("C", "E", "T")}
     out["id2_ok"] = ok(out["dice"]["ID2_slab"]) and ok(out["dice"]["ID2_footprint"])
     out["id3_ok"] = ok(out["dice"]["ID3_slab"])
     out["piece_retention"] = _retention((req["T"] == RET_ID) & valid, dec["T"] == RET_ID)
     out["oedema_retention"] = _retention((req["E"] == OEDEMA_ID) & fp, dec["E"] == OEDEMA_ID)
     out["piece_lost_in_vae"] = any(r < rule["piece_retention_flag"] for r in out["piece_retention"])
     return out
+
+
+def id1_lock(checks, cfg):
+    """Phase V's ID 1 rule (card rev 4) over ``{label: vae_check(...)}``.
+
+    ``failed``: the cases where ID 1 of mask C fails; any such case blocks the run (C is every arm's comparator).
+    ``failed_by_mask``: the failing cases per scenario mask. ``blocked_arms``: ``{arm: reason}`` for the arms whose
+    scenario mask (E for E; T for T and J) fails in more than ``id1_failed_cases_max`` cases. Up to that many failing
+    cases only remove those cases from the arms that use the mask (``eligibility``); the threshold is unchanged.
+    """
+    most = cfg["vae"]["id1_failed_cases_max"]
+    by_mask = {name: sorted(label for label, check in checks.items() if not check["id1_ok_by_mask"][name])
+               for name in ("C", "E", "T")}
+    blocked = {}
+    for arm in ARMS:
+        mask = SCENARIO_MASK[arm]
+        if mask != "C" and len(by_mask[mask]) > most:
+            blocked[arm] = (f"ID 1 of mask {mask} did not pass the VAE round trip in {len(by_mask[mask])} cases "
+                            f"(at most {most} allowed)")
+    return {"failed": by_mask["C"], "failed_by_mask": by_mask, "blocked_arms": blocked}
 
 
 def _retention(requested, decoded):
@@ -505,8 +529,9 @@ def eligibility(record, check, floors):
         guard = "Kc_T" if arm in ("T", "J") else "Kc"
         if guard in na:
             reasons[arm].append(f"{guard} NA")
-        if not check["id1_ok"]:
-            reasons[arm].append("ID 1 did not pass the VAE round trip")
+        for mask in sorted({SCENARIO_MASK[arm], "C"}):  # rev 4: the arm's own mask, and C (every arm's comparator)
+            if not check["id1_ok_by_mask"][mask]:
+                reasons[arm].append(f"ID 1 of mask {mask} did not pass the VAE round trip")
     if "I_C" in na or not floors["zeta_ok"]:
         reasons["Z"].append("roughness floor on the PRE round trip")
     if "shell_B" in na or not floors["seam_B"]["ok"]:
@@ -944,16 +969,17 @@ def proposed(decisions, flag_table):
     return out
 
 
-def arm_status(planned, completed, failed, blocked_run=False):
+def arm_status(planned, completed, failed, blocked_run=False, blocked_arms=()):
     """``{arm: "OK" | "BLOCKED" | "INCOMPLETE"}`` with the failure scopes: a failed C unit blocks every arm, a failed
-    T unit blocks T and J, another arm's failure blocks that arm; a missing unit of the arm or of an arm it is compared
-    with leaves it INCOMPLETE. ``planned``: unit dicts; ``completed`` and ``failed``: sets of unit keys."""
+    T unit blocks T and J, another arm's failure blocks that arm; the arms in ``blocked_arms`` (phase V's ID 1 rule,
+    ``id1_lock``) are BLOCKED; a missing unit of the arm or of an arm it is compared with leaves it INCOMPLETE.
+    ``planned``: unit dicts; ``completed`` and ``failed``: sets of unit keys."""
     failed_arms = {u["arm"] for u in planned if u["key"] in failed}
     missing = {u["arm"] for u in planned if u["key"] not in completed and u["key"] not in failed}
     out = {}
     for arm in ARMS:
         scope = {arm, "C"} | ({"T"} if arm == "J" else set())
-        if blocked_run or failed_arms & scope:
+        if blocked_run or failed_arms & scope or arm in blocked_arms:
             out[arm] = "BLOCKED"
         elif missing & ({arm} | set(COMPARED.get(arm, ()))):
             out[arm] = "INCOMPLETE"

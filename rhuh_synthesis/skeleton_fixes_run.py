@@ -1,8 +1,8 @@
 """EXP-2026-017 on Colab: bind K1, test_r1 and r1 read only; run phases G, V, CTJE, Z and B with resume; summarize,
 draw and publish.
 
-Card ``experiments/registry/EXP-2026-017.md`` (APPROVED rev 3); settings ``configs/experiments/EXP-2026-017.json``;
-notebook ``notebooks/RHUH_GBM_Colab_k1_skeleton_fixes.ipynb``, which calls only ``prepare``, ``run_phase``,
+Card ``experiments/registry/EXP-2026-017.md`` (APPROVED rev 4); settings ``configs/experiments/EXP-2026-017.json``;
+notebook ``notebooks/RHUH_GBM_Colab_k1_skeleton_fixes_r2.ipynb`` (r1 ran the rev 3 code), which calls only ``prepare``, ``run_phase``,
 ``summarize``, ``show`` and ``publish_pending``. Reuses the file, Drive and model helpers of ``skeleton_test_run``
 (EXP-2026-016) without changing them.
 
@@ -14,7 +14,9 @@ notebook ``notebooks/RHUH_GBM_Colab_k1_skeleton_fixes.ipynb``, which calls only 
   locked before any GPU output. A resumed session rebuilds every case and needs the locked hashes.
 - V (GPU, no sampling): the scenario masks C, E and T through K1's codec, the PRE round trip (saved once), the floors
   and the input-locked denominators; r1's inputs (noise SHA-256 per seed, latent hashes, round-trip P99) and r1 SK's
-  saved stacks scored with this card's readouts (descriptive). ID 1 failing in any case blocks the run.
+  saved stacks scored with this card's readouts (descriptive). ID 1 of mask C failing in any case blocks the run;
+  ID 1 of mask E or T failing in one case removes that case from the arms using the mask, in two or more cases it
+  blocks those arms (card rev 4).
 - CTJE, Z, B: one unit per arm, case and seed (``SlabSampler`` through ``e_eval._sample``), saved, read back and
   scored from the file; J also against T of the same seed. A failed unit is recorded and the phase goes on, except
   a failed C unit, which blocks every arm and stops the run. A resumed session retries failed units.
@@ -254,7 +256,7 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, labels, load_arrays,
         state.session = 1 + sum(1 for kind, _ in state.completed if kind == "session")
         vae = state.completed.get(("lock", "vae"))
         if vae is not None and vae["status"] == "FAILED":
-            state.blocked = "ID 1 did not pass the VAE round trip in an earlier session"
+            state.blocked = "ID 1 of mask C did not pass the VAE round trip in an earlier session"
     else:
         files.append(write_once_json(output / "config.json", {"EXP-2026-017": cfg, "frozen": frozen})[0])
         files.append(write_once_json(output / "identity.json", identity)[0])
@@ -536,7 +538,9 @@ def r1_sk_metrics(state, label, round_trip):
 
 def phase_v(state):
     """Per case: the VAE check of the scenario masks, the PRE round trip, the floors, the input-locked denominators,
-    the r1 input checks and r1 SK's readouts; then the lock. ID 1 failing in any case fails the lock and blocks."""
+    the r1 input checks and r1 SK's readouts; then the lock (``skeleton_fixes.id1_lock``, card rev 4): ID 1 of mask C
+    failing in any case fails the lock and blocks the run; ID 1 of mask E or T failing removes that case from the arms
+    using the mask (the eligibility) and, in more cases than the config allows, blocks those arms."""
     _require(state, "V")
     if R._complete(state, "lock", "vae"):
         return json.loads(R._local(state, "vae.json").read_text(encoding="utf-8"))
@@ -577,25 +581,32 @@ def phase_v(state):
         R._publish(state, [stack, path, r1_sk])
         cases[label] = entry
         d = check["dice"]
-        state.say(f"V {label}: Dice ID1 {_short(d['ID1_C'])}, ID2 {_short(d['ID2_slab'])}/{_short(d['ID2_footprint'])}, "
+        state.say(f"V {label}: Dice ID1 C/E/T {_short(d['ID1_C'])}/{_short(d['ID1_E'])}/{_short(d['ID1_T'])}, "
+                  f"ID2 {_short(d['ID2_slab'])}/{_short(d['ID2_footprint'])}, "
                   f"ID3 {_short(d['ID3_slab'])}; noise as r1 {not entry['r1']['PARENT_INPUT_DRIFT']}; round trip P99 "
                   f"{_short(entry['r1']['round_trip_p99_f'])} f; excluded from "
                   f"{sorted(a for a, why in entry['eligibility'].items() if why) or 'nothing'}")
-    failed = sorted(label for label, entry in cases.items() if not entry["check"]["id1_ok"])
+    rule = F.id1_lock({label: entry["check"] for label, entry in cases.items()}, cfg)
+    failed = rule["failed"]
     lock = {"cases": {label: {"record_sha256": R._json_sha(entry), "eligibility": entry["eligibility"],
-                              "id1_ok": entry["check"]["id1_ok"], "id2_ok": entry["check"]["id2_ok"],
+                              "id1_ok_by_mask": entry["check"]["id1_ok_by_mask"], "id2_ok": entry["check"]["id2_ok"],
                               "id3_ok": entry["check"]["id3_ok"],
                               "flags": {"PARENT_INPUT_DRIFT": entry["r1"]["PARENT_INPUT_DRIFT"],
                                         "PARITY_DRIFT": entry["r1"]["PARITY_DRIFT"],
                                         "PIECE_LOST_IN_VAE": entry["check"]["piece_lost_in_vae"]}}
                       for label, entry in sorted(cases.items())},
-            "id1_failed": failed, "note": "input-locked denominators, decided before any sampling"}
+            "id1_failed": failed, "id1_failed_by_mask": rule["failed_by_mask"], "blocked_arms": rule["blocked_arms"],
+            "rule": cfg["vae"]["id1_rule"], "note": "input-locked denominators, decided before any sampling"}
     path = R._write_json(state, "vae.json", lock)
     R._done(state, "lock", "vae", "vae.json", "FAILED" if failed else "LOCKED")
     R._publish(state, [path])
+    by_mask = rule["failed_by_mask"]
+    state.say(f"V lock: ID 1 failed in mask C {by_mask['C'] or 'none'}, E {by_mask['E'] or 'none'}, "
+              f"T {by_mask['T'] or 'none'}; arms blocked by phase V: "
+              f"{', '.join(sorted(rule['blocked_arms'])) or 'none'}")
     if failed:
-        state.blocked = f"ID 1 did not pass the VAE round trip in {failed}"
-        raise ValueError(f"ID 1 did not pass the VAE round trip in {failed}: every arm is BLOCKED")
+        state.blocked = f"ID 1 of mask C did not pass the VAE round trip in {failed}"
+        raise ValueError(f"ID 1 of mask C did not pass the VAE round trip in {failed}: every arm is BLOCKED")
     return lock
 
 
@@ -815,7 +826,7 @@ def summarize_folder(root, *, fetch=None):
     if ("lock", "geometry") not in index:
         blocked = "phase G is not locked" + (f" ({phase_failures['G']})" if "G" in phase_failures else "")
     elif vae_entry is not None and vae_entry["status"] == "FAILED":
-        blocked = "ID 1 did not pass the VAE round trip"
+        blocked = "ID 1 of mask C did not pass the VAE round trip"
     elif "V" in phase_failures and vae_entry is None:
         blocked = f"phase V failed: {phase_failures['V']}"
     summary = {"experiment": cfg["experiment"], "run_tag": identity["run_tag"],
@@ -844,6 +855,13 @@ def summarize_folder(root, *, fetch=None):
             r1_sk[label] = json.loads(path(vae_cases[label]["r1_sk"]).read_text(encoding="utf-8"))["metrics"]
     locked_v = vae_entry is not None and vae_entry["status"] == "LOCKED"
     eligible = {label: vae_cases[label]["eligibility"] for label in labels} if locked_v else {}
+    id1_rule = F.id1_lock({label: entry["check"] for label, entry in vae_cases.items()}, cfg)
+    if vae_entry is not None:
+        stored = json.loads(path(vae_entry["path"]).read_text(encoding="utf-8"))
+        if (stored.get("id1_failed") != id1_rule["failed"] or stored.get("blocked_arms") != id1_rule["blocked_arms"]
+                or sorted(stored.get("cases", {})) != sorted(vae_cases)):
+            summary["problems"].append("vae.json: the ID 1 rule read from the case files differs from the lock")
+    blocked_arms = id1_rule["blocked_arms"] if locked_v else {}
     planned = F.planned_units(cfg, labels)
     completed, failed, units, per_case, round_trips = set(), set(), {}, {}, {}
     for unit in planned:  # planned order: T before J of the same case and seed
@@ -874,7 +892,7 @@ def summarize_folder(root, *, fetch=None):
         units[key] = dict(record, metrics=metrics)
         completed.add(key)
         per_case.setdefault(label, {})[(arm, seed)] = metrics
-    status = F.arm_status(planned, completed, failed, blocked_run=blocked is not None)
+    status = F.arm_status(planned, completed, failed, blocked_run=blocked is not None, blocked_arms=blocked_arms)
     if vae_entry is None and blocked is None:
         status = {arm: "INCOMPLETE" for arm in F.ARMS}  # the denominators are not locked yet
     values = {label: F.case_values(per_case.get(label, {}), seeds) for label in labels}
@@ -890,12 +908,14 @@ def summarize_folder(root, *, fetch=None):
             missing[unit["arm"]] = missing.get(unit["arm"], 0) + 1
     summary.update(
         status={"blocked": blocked, "arms": status, "planned_units": len(planned), "complete_units": len(completed),
-                "failed_units": sorted(failed), "missing_units": missing},
+                "failed_units": sorted(failed), "missing_units": missing, "blocked_arms": blocked_arms},
         decisions=decisions, proposed=F.proposed(decisions, flag_table) if not blocked else {}, flags=flag_table,
-        vae={label: {key: entry["check"][key] for key in ("dice", "id1_ok", "id2_ok", "id3_ok", "piece_retention",
-                                                           "oedema_retention", "piece_lost_in_vae")}
+        vae={label: {key: entry["check"][key] for key in ("dice", "id1_ok_by_mask", "id2_ok", "id3_ok",
+                                                           "piece_retention", "oedema_retention", "piece_lost_in_vae")}
              for label, entry in vae_cases.items()},
-        eligibility=eligible, floors={label: entry["floors"] for label, entry in vae_cases.items()},
+        id1_failed_by_mask=id1_rule["failed_by_mask"],
+        eligibility=eligible, eligibility_input={label: entry["eligibility"] for label, entry in vae_cases.items()},
+        floors={label: entry["floors"] for label, entry in vae_cases.items()},
         r1={label: {key: entry["r1"][key] for key in ("PARENT_INPUT_DRIFT", "source_latent", "mask_latent",
                                                        "round_trip_p99_f", "PARITY_DRIFT")}
             for label, entry in vae_cases.items()},
@@ -1319,6 +1339,9 @@ def report_text(summary):
     status = summary.get("status", {})
     if status.get("blocked"):
         lines += [f"**BLOCKED:** {status['blocked']}", ""]
+    if status.get("blocked_arms"):
+        lines += ["**Nhánh bị chặn ở pha V:** " + "; ".join(f"{arm}: {why}" for arm, why in
+                                                          sorted(status["blocked_arms"].items())), ""]
     lines += ["## Nhãn theo luật đã khóa", "", "| Nhánh | Nhãn | rET | n (n_Π) | Giữ khoang | Đề xuất | Chấm sáng |",
               "|---|---|---|---|---|---|---|"]
     proposed = summary.get("proposed") or {}
@@ -1343,15 +1366,19 @@ def report_text(summary):
         lines += ["", "Vấn đề khi đọc lại file:"] + [f"- {p}" for p in summary["problems"]]
     if summary.get("vae"):
         lines += ["", "## Pha V: mặt nạ kịch bản qua codec của K1 (Dice theo lớp) và mẫu số khóa bằng đầu vào", "",
-                  "| Ca | ID1 (C) | ID2 slab / dấu chân | ID3 | Nhiễu như r1 | P99 round trip (f) | Loại khỏi |",
+                  "| Ca | ID1 C / E / T | ID2 slab / dấu chân | ID3 | Nhiễu như r1 | P99 round trip (f) | Loại khỏi |",
                   "|---|---|---|---|---|---|---|"]
         for label, entry in sorted(summary["vae"].items()):
             d, r1 = entry["dice"], summary["r1"][label]
-            excluded = summary.get("eligibility", {}).get(label, {})
+            excluded = summary.get("eligibility_input", {}).get(label, {})  # shown even when the lock failed
             out = "; ".join(f"{k}: {', '.join(v)}" for k, v in excluded.items() if v) or "—"
-            lines.append(f"| {label} | {_fmt(d['ID1_C'])} | {_fmt(d['ID2_slab'])} / {_fmt(d['ID2_footprint'])} | "
+            lines.append(f"| {label} | {_fmt(d['ID1_C'])} / {_fmt(d['ID1_E'])} / {_fmt(d['ID1_T'])} | "
+                         f"{_fmt(d['ID2_slab'])} / {_fmt(d['ID2_footprint'])} | "
                          f"{_fmt(d['ID3_slab'])} | {_fmt(not r1['PARENT_INPUT_DRIFT'])} | "
                          f"{_fmt(r1['round_trip_p99_f'], 4)} | {out} |")
+        lines += ["", ("Luật ID 1 (rev 4): mặt nạ C không đạt ở bất kỳ ca nào thì cả run BLOCKED; mặt nạ E hoặc T "
+                       "không đạt ở một ca thì nhánh dùng mặt nạ đó (E; hoặc T và J) là NA ở ca đó, từ hai ca thì các "
+                       "nhánh đó BLOCKED. Ngưỡng Dice 0,8 cho mọi lớp.")]
     if summary.get("cases"):
         lines += ["", "## Từng ca (đơn vị f; trung bình 3 seed của hiệu ghép theo seed)", "",
                   "| Ca | L_C | Z−C | ζ_C | r_z | r_yx | B−C | σ_B | E−C | d_O | d_off | T−C | m_T(Π) | Δ_Π | Δ_ctrl |",
