@@ -2356,3 +2356,18 @@ after run r1.
   - Units of cases outside an arm's denominator still run (descriptive) and never count toward a label.
   - Axis 1 runs locally only (--axis1) and writes a JSON once. Its reference is the real post-op scans of the 24
     accepted training cases, each with its own level.
+
+## 2026-12-10 - EXP-2026-017 rev 4: phase V's ID 1 rule per scenario mask after r1 stopped at phase V
+
+- r1 stopped at phase V: in V1 a scenario mask (most likely T) lost ID 1 in the VAE round trip while mask C passed
+  (0.965); the rev 3 rule blocked every arm, so no unit ran.
+- Researcher: "ok sửa luật pha V nếu nó không làm contraint lỏng đi và tạo notebook r2 đi".
+- Decision (card rev 4, config version k1-skeleton-fixes-v2, code 9e4729b):
+  - ID 1 of mask C failing in any case blocks the run, as before; C is every arm's comparator.
+  - ID 1 of mask E or T failing in one case: that case leaves the arms using the mask (E; T and J), before sampling.
+  - Failing in two or more cases: those arms are BLOCKED; the other arms run.
+  - Unchanged: the 0.8 threshold, the three masks checked, n >= 5, k = n - 1, the masks, the arms.
+- Why this loosens nothing that a label relies on: no arm is scored in a case where its own mask (or C's) failed;
+  each mask may fail in at most one case, the same tolerance as k = n - 1; ID 1 stays stricter than ID 2 and ID 3.
+  The softer point is that a single E or T failure no longer stops the arms that do not use that mask.
+- r1 stays as its record; r2 is a new run tag with its own notebook (13ae919).

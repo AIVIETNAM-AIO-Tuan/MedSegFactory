@@ -1951,3 +1951,36 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Next: the researcher runs the notebook on a Colab GPU (on an L4 it can stop after CTJE and resume for Z and B);
   then --summarize and --axis1 locally and the image review. Still waiting on the researcher: recording EXP-2026-016
   r1's label and check 0 r1's results; the 4 rET cases.
+
+## 2026-12-10 - EXP-2026-017 r1 stopped at phase V; card rev 4 (phase V ID 1 rule per scenario mask); r2 notebook
+
+- r1 (EXP-2026-017_k1_skeleton_fixes_r1; code b38375b, notebook c7e6e8c) ran on Colab: RTX PRO 6000 Blackwell
+  (95 GiB), torch 2.14.1+cu130, batch 6. Phase G passed on all 7 cases (143 s). Phase V: ID 1 Dice of mask C 0.965
+  to 0.998; ID 2 0.955 to 0.995 (V2's footprint NA); ID 3 fails in V1 (0.723) and V5 (0.235), 0.814 to 0.949
+  elsewhere; noise equals r1 in 7/7 cases; PRE round trip P99 at most 0.0008 f against r1; PIECE_LOST_IN_VAE in V1
+  and V5. The lock failed on V1 ("ID 1 did not pass the VAE round trip in ['V1']"): the rev 3 rule needed ID 1 to
+  pass in masks C, E and T of every case, and the notebook printed only mask C's value. 0/126 units; 58 files on
+  Drive, confirmed by server MD5. The researcher disconnected the runtime. r1 stays as it is.
+- Which mask failed is not verified: the E and T values are in vae/V1_session1.json on Drive (not read). A CPU check
+  of the requested masks (code b38375b, the 3 RHUH cases, no VAE): mask E's ID 1 equals mask C's voxel for voxel; in
+  V1, mask T keeps 0.515 of C's 1.314 ml of ID 1 (4 pieces of 0.799 ml sit on K), in 2 components, with 73% of its
+  voxels within 1.5 mm of its edge in-plane (C: 45%); V2 and V3 keep 90%. Most likely mask T in V1. The piece rule
+  (1-5 pieces, 0.2-1.8 ml over the frame) does not scale with K; unchanged in r2.
+- Researcher: "ok sửa luật pha V nếu nó không làm contraint lỏng đi và tạo notebook r2 đi". Card rev 4: ID 1 of mask C
+  failing in any case still blocks the run; ID 1 of mask E or T failing in one case removes that case from the arms
+  using the mask (E; T and J); failing in two or more cases blocks those arms. Threshold 0.8, the masks, the arms and
+  every other rule unchanged; decided before any sampling. The card's deviation record gives the reasons and names
+  the one softer point (a single E or T failure no longer stops the arms that do not use that mask).
+- Code 9e4729b: skeleton_fixes.py (version k1-skeleton-fixes-v2; vae_check returns id1_ok_by_mask; eligibility by the
+  arm's own mask and C; id1_lock; arm_status takes the blocked arms; the config check), skeleton_fixes_run.py (phase V
+  prints ID 1 of C/E/T and a lock line, locks with id1_lock and fails only on mask C; the summary applies the blocked
+  arms, checks the lock against the case files and shows the exclusions on a failed lock), config (version v2,
+  vae.id1_run_gate "C", vae.id1_failed_cases_max 1). Notebook 13ae919:
+  notebooks/RHUH_GBM_Colab_k1_skeleton_fixes_r2.ipynb, pinned to 9e4729b, RUN_TAG EXP-2026-017_k1_skeleton_fixes_r2;
+  r1's notebook unchanged. The card and the r2 notebook are copied to the main tree; the executed r1 notebook there is
+  not touched.
+- Verification run locally (CPU): the four card test files (local only; hashes in the card) passed: 26 + 20 + 20 + 14 tests, 5 of them new for rev 4 (ID 1 judged on each arm's own mask and C; the 0.8 threshold on both sides; C blocks the run, one E or T case is NA, two cases block those arms; the config keeps the rule; one and two failing T cases through phase V, the summary and the report; a tampered lock is reported). The whole tests/ folder: 435 passed, 1 deselected in 847 s; the notebook-pin test passed on its own after pinning 9e4729b. Ruff 0.17.6 clean on the changed files, the tests and the r2 notebook.
+- NOT RUN: r2 on the GPU; the masks through the real VAE (tests use a codec that returns or drops the requested
+  labels); phase G on the 4 LUMIERE cases (checked on Colab before any GPU unit). No image viewed.
+- Next: the researcher runs the r2 notebook on a Colab GPU; then --summarize and --axis1 locally and the image review.
+  Still waiting on the researcher: recording EXP-2026-016 r1's label and check 0 r1's results; the 4 rET cases.
