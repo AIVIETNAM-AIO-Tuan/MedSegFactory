@@ -2400,3 +2400,13 @@ after run r1.
   card's single tiny piece; F ∩ patch empty is INCONCLUSIVE_CAPACITY_INPUT.
 - The EXP-2026-018 pilot's code and config are committed unchanged on the feature branch so that EXP-2026-020 can
   reuse its data loader and trunk.
+
+## 2026-12-13 - EXP-2026-021 implementation decisions
+
+- Built from card r1 and the review's "Khi triển khai" readings only. The review's proposals (BORDERLINE_DRIFT, an
+  image readout not used in training, recall with a 1-voxel tolerance) are not in the code.
+- Numerical flags: 021 sets 020's flags before training (deterministic algorithms in warn-only mode, no cuDNN
+  benchmark, CUBLAS_WORKSPACE_CONFIG :4096:8), also when K1 is not loaded, and records them with the GPU name; a GPU
+  other than 020's is flagged CROSS_DEVICE. The review's C21-09 statement that 020 ran on PyTorch defaults was wrong
+  (load_k1 set these flags); the card records the correction.
+- The notebook confirms the Drive copy by server MD5 after the first base unit, before the long loop (handoff 4.2).

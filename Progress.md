@@ -2034,3 +2034,24 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - NOT RUN: anything on a GPU or Colab. Next: run EXP-2026-020 capacity r1 (about 35-45 min A100, estimate), then
   EXP-2026-019 session 1 (Track A about 4-4.5 h, Track C about 20-40 min A100, estimates). Session 2 (Track B) not
   implemented.
+
+## 2026-12-13 - EXP-2026-021 implemented (not run on a GPU)
+
+- Claude's independent review of the K1 handoff and cards EXP-2026-021..024 is in the cards (43e1c89), proposals
+  kept apart from approved text. Open before the 021 GPU run: C21-02 and H-07 (the drift rule), C21-03 (run on the
+  same GPU type as 020).
+- EXP-2026-021: code f79c41c, notebook pinned 2be225c (notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb). Five variants R0,
+  J0, R1, J1, J2 on the 020 refiner; 020's eight K1 bases are reused when every file verifies by SHA-256, else all
+  eight are regenerated. EXP-2026-022..024 not implemented.
+- Tests run (CPU, local only): tests/test_k1_021.py 64 passed with warnings as errors, including R0/J0 equal to 020's
+  training bit for bit and a tiny end-to-end CAPACITY smoke run followed by an equal CPU rescore; the 020, joint-pixel
+  and Drive suites 123 passed; ruff clean; a clean detached checkout of 2be225c: 112 passed, preflight ok. Two defects
+  were caught before any GPU run and fixed: the contrast loss would have crashed J2's first update, and phase G
+  passed the lock status twice.
+- Local phase G on the private exports (no Drive, 121 s): inputs READY; the card's A0 table matched exactly,
+  including K 3712, F outside U 21241 and the shells 145/132 inside the valid core (C21-05 holds). N1 has 189 F
+  voxels outside U (a number the card does not give). The comparison with the 020 run could not run here (no 020
+  run folder on this machine); phase G runs it on Colab.
+- NOT RUN: phases BASE and CAPACITY on a GPU, the 020 comparison, the rescore of a real run. Next: the researcher
+  decides C21-02/H-07 and the GPU type, then runs the notebook (estimate, not measured: 10-15 min with 020's base
+  cache, 22-30 min if the bases are regenerated).
