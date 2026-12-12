@@ -1,0 +1,97 @@
+{
+  "experiment": "EXP-2026-021",
+  "version": "k1-021-component-loss-v1",
+  "card": "experiments/registry/EXP-2026-021.md",
+  "card_revision": "r1 (Codex, 12/12/2026) with Claude's independent review of 13/12/2026: the code follows r1 and the review's 'Khi triển khai' readings; the review's proposals (e.g. BORDERLINE_DRIFT, an untrained image readout) are not approved and not built in",
+  "approved": "2026-12-13: the researcher asked to implement EXP-2026-021 first, without B-D; the GPU run waits for the researcher's go (open decisions C21-02, C21-03, H-07)",
+  "scope": "Package A: the two accepted TRAIN cases of EXP-2026-018 (P1, N1), one [16, 48, 48] patch each, the oracle scaffold and oracle refiner support S of EXP-2026-020; capacity only (can the 020 refiner represent both small pieces and their image signal on these two patches), no generalization, no population CI, not a clinical claim; outputs are synthetic and their labels are not ground truth",
+  "oracle": {
+    "declared": true,
+    "role": "oracle_train_scaffold",
+    "pre_only_path": false,
+    "inputs_with_post_information": ["K_oracle (cells of W from the TRAIN post-op scan)", "S, F and alpha (coarse POST class locations)", "the patch location"],
+    "note": "card A0.2: K, S, F, alpha and the patch carry POST information also at sampling; package A has no PRE-only path (handoff Q02)"
+  },
+  "run_prefix": "EXP-2026-021_",
+  "run_tag": "EXP-2026-021_capacity_r1",
+  "inherit": {
+    "from": "configs/experiments/EXP-2026-020.json",
+    "sha256_lf": "b8bd43c1a6a8fd2411444a2e90b9142a33cc5cd81de7626d767429efcc5abd85",
+    "blocks": ["models", "frozen_configs", "soft_cavity", "base", "scaffold", "edit", "refiner", "training", "sampling", "evaluation", "batch"],
+    "parent_blocks": ["k1", "pilot", "dataset"],
+    "rule": "the effective config takes these blocks verbatim from EXP-2026-020's config (checked by its LF SHA-256 and its own validator); nothing inherited is changed"
+  },
+  "parent": {
+    "exp020": {
+      "backend_sha": "caf280ff075ea14325bc6fe60903faefff5c6c6d",
+      "drive_run": ["EXP-2026-020", "EXP-2026-020_capacity_r1"],
+      "run_tag": "EXP-2026-020_capacity_r1",
+      "version": "k1-joint-refine-capacity-v2",
+      "scores_file": "scores_session1.json",
+      "scores_sha256": "c4056b14c3333d8c58ab66dcfab6d770e346e5cb295c1368d0830d46ff1d6801",
+      "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "base_units": 8,
+      "role": "read only: the base cache (8 K1 bases, the PRE round trips) and the D-read/D-joint readings that R0/J0 are compared with"
+    }
+  },
+  "variants": {
+    "order": ["R0", "J0", "R1", "J1", "J2"],
+    "mode": {"R0": "read", "J0": "joint", "R1": "read", "J1": "joint", "J2": "joint"},
+    "mask_loss": {"R0": "CE0", "J0": "CE0", "R1": "CEbal", "J1": "CEbal", "J2": "CEbal"},
+    "image_loss": {"R0": "locked at 0", "J0": "MSE", "R1": "locked at 0", "J1": "MSE", "J2": "MSE + contrast"},
+    "candidates": ["J0", "J1", "J2"],
+    "controls": ["R0", "R1"],
+    "selection_order": ["J0", "J1", "J2"],
+    "comparators": {"J0": "R0", "J1": "R1", "J2": "R1"},
+    "start": "every variant from build_refiner(width 16, seed 2026): the same initial weights hash, case order, optimizer and draws; no warm start"
+  },
+  "loss": {
+    "piece_weight": 0.05,
+    "contrast_weight": 0.1,
+    "ce0": "sum_b sum_Rb(e) / N, R_b = F_b ∩ valid_b, e = -sum_c y_c log softmax_c (fp32), 020's soft targets",
+    "cebal": "sum_b (n_b / N) [(1 - w_b) mean_Rb(e) + w_b mean_{c in C_b} mean_c(e)], w_b = piece_weight if C_b is not empty else 0",
+    "mse": "sum_b sum_Rb (r_hat - r*)^2 / N, r* = 1_F (POST - B), pooled over the batch (020)",
+    "contrast": "mean_{c in H} [D_c(X_hat) - D_c(POST)]^2, X_hat = condition[:, 0] + condition[:, 3] * r_hat[:, 0], D_c(X) = mean_c(X) - mean_shell(c)(X), POST and the selectors detached",
+    "ce_pieces": "C_b: expert ID 3 components, 26-connected on the frame, complete in the patch, entirely in valid and in the alpha = 1 core; no filter on brightness, prediction or size",
+    "contrast_pieces": "H: the components reference_components marks eligible whose whole shell lies in valid ∩ alpha = 1; P1 must give 2, else BLOCKED_INPUT before training (C21-05)",
+    "both_off": "R0 and J0 call the 020 loss function itself (bitwise)"
+  },
+  "inputs_expected": {
+    "P1": {"k_patch_voxels": 3712, "F_voxels": 32301, "alpha_core_voxels": 29444, "cavity_roi_voxels": 96, "rim_voxels": 1360, "id3_patch_voxels": 135, "id3_in_alpha_core": 135, "F_voxels_outside_U": 21241, "component_voxels": [17, 49, 41, 3, 25], "component_complete": [false, false, true, true, false], "ce_pieces": [3, 4], "contrast_pieces": [3, 4], "contrast_shell_voxels_unordered": [132, 145], "contrast_post": [0.06653, 0.14612]},
+    "N1": {"k_patch_voxels": 26016, "F_voxels": 31548, "alpha_core_voxels": 27451, "cavity_roi_voxels": 10446, "rim_voxels": 7931, "id3_patch_voxels": 0, "id3_in_alpha_core": 0, "F_voxels_outside_U": null, "component_voxels": [], "component_complete": [], "ce_pieces": [], "contrast_pieces": [], "contrast_shell_voxels_unordered": [], "contrast_post": []},
+    "contrast_post_tolerance": 1e-05,
+    "source": "card A0 table and text (Codex, 12/12/2026); F, core, ROI/rim, ID 3, component sizes and POST contrasts match EXP-2026-020's scores; K, F outside U and the shells were not checked before this run (C21-13); a difference is BLOCKED_INPUT_DRIFT"
+  },
+  "evaluation_021": {
+    "j0_mae_ratio_max": 1.05,
+    "absolute_cavity_max_L": 0.5,
+    "absolute_cavity_min_kappa": 0.3,
+    "drift_tolerance": 1e-09,
+    "rescore_tolerance": 1e-09,
+    "compose_tolerance": 1e-06,
+    "primary_per_variant": 6,
+    "rules": "card A2: the 020 readings and thresholds (inherited 'evaluation'), plus the J0 guard of J1/J2 (MAE <= 1.05 x J0's, same seed) and the absolute cavity gate on the final J images (L <= 0.5, kappa >= 0.30, ROI and rim >= 50 voxels); R is scored with the base guard only and is never selected"
+  },
+  "trace": {
+    "steps": [1, 10, 25, 40, 50],
+    "outputs": "primary only: 5 variants x 2 cases x 3 seeds = 30 trajectories (C21-10)",
+    "stored": "per traced step: the real timestep, r0 the trajectory used, the softmax of the logits; float32 inside the output's npz",
+    "use": "descriptive only, computed after the outputs are locked; never used to select a checkpoint"
+  },
+  "compute": {
+    "deterministic_algorithms": true,
+    "deterministic_warn_only": true,
+    "cudnn_benchmark": false,
+    "cublas_workspace_config": ":4096:8",
+    "note": "the flags EXP-2026-020's phase CAPACITY ran with (skeleton_test_run.load_k1 and the 020 notebook): set before training even when no K1 is loaded; the trunk's trilinear upsampling has no deterministic CUDA backward (PyTorch warns and runs it), so GPU training is not bitwise reproducible; every flag is recorded in the lock"
+  },
+  "output": {"drive_base": ["RHUH-GBM", "synthesis"], "drive_run": ["EXP-2026-021"], "expect_in_base": ["EXP-2026-001"]},
+  "estimates": {
+    "label": "estimate, not a measurement",
+    "basis": "EXP-2026-020 on an RTX PRO 6000 Blackwell (95 GiB): phase G 115 s, 88 s per 16-slice K1 base, 19 s per trained arm, phase CAPACITY 205 s for 2 arms and 20 outputs; refiner_minutes_gpu (5 trained variants and 50 outputs, about 2.5 x 020's CAPACITY) is only used by the projection printed after the first regenerated base",
+    "minutes_with_cache": [10, 15],
+    "minutes_if_bases_regenerated": [22, 30],
+    "refiner_minutes_gpu": 10,
+    "outputs": "5 variants x 2 cases x 5 (noise, base) pairs = 50 outputs (30 primary)"
+  }
+}

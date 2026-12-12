@@ -171,13 +171,18 @@ def lock_outside(state, alpha, edit, scaffold, epsilon, *, arm):
 
 # -------------------------------------------------------------------------------------------------- loss ----
 
-def refiner_loss(model, condition, presence, residual, mask, valid, edit, scaffold, *, alphas, timesteps, noise, arm):
+def refiner_loss(model, condition, presence, residual, mask, valid, edit, scaffold, *, alphas, timesteps, noise, arm,
+                 return_outputs=False):
     """``{"loss", "residual_mse", "mask_ce"}`` for one batch. ``valid`` and ``edit`` are [B, Z, Y, X] bool, ``scaffold``
     the [B, 4, Z, Y, X] scaffold one-hot, ``noise`` the update's [B, 5, Z, Y, X] draw.
 
     The noisy state is q(clean, t, noise) with the lock applied (``lock_outside``, the sampler's rule): the clean
     residual is 1_F (POST - base) for D-joint and 0 for D-read, the clean mask is the target inside F and the scaffold
-    one-hot outside F. D-joint: MSE of r0 + soft CE, both means over F ∩ valid, 1 : 1. D-read: soft CE only."""
+    one-hot outside F. D-joint: MSE of r0 + soft CE, both means over F ∩ valid, 1 : 1. D-read: soft CE only.
+
+    ``return_outputs`` (EXP-2026-021) adds ``"outputs"``: the per-voxel CE [B, Z, Y, X] (with its graph), the region
+    F ∩ valid, the residual prediction r0 and the mask logits. The three values above are computed exactly as without
+    it (the same tensors, the same order), so the 020 loss and its gradients do not change."""
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
     valid, edit = valid.bool(), edit.bool()
@@ -206,6 +211,8 @@ def refiner_loss(model, condition, presence, residual, mask, valid, edit, scaffo
     else:
         result["residual_mse"] = torch.zeros((), device=mask_ce.device)
         result["loss"] = mask_ce
+    if return_outputs:
+        result["outputs"] = {"ce": ce, "region": region, "residual": r0, "mask_logits": logits}
     return result
 
 
@@ -231,16 +238,25 @@ def _finite(name, tensor, step):
 
 
 @torch.no_grad()
-def refine_sample(model, condition, presence, edit, scaffold, *, alphas, steps, initial_noise, arm):
+def refine_sample(model, condition, presence, edit, scaffold, *, alphas, steps, initial_noise, arm, trace_steps=None):
     """``{"residual", "mask_probs", "labels", "steps_checked"}`` from ``steps`` DDIM steps (the pilot's time table).
 
     The initial noise is the trajectory's fixed eps: the start state, and the eps of the lock before every model call.
     Every locked state, prediction and next state is checked finite. After the final step the state outside F is the
-    lock at t = 0 (residual 0, scaffold one-hot). D-read forces r0 = 0, so its image is the base."""
+    lock at t = 0 (residual 0, scaffold one-hot). D-read forces r0 = 0, so its image is the base.
+
+    ``trace_steps`` (EXP-2026-021, read only): 1-based step numbers; the result then holds ``"trace"``, one entry per
+    listed step with the step, its real timestep and CPU float32 copies of the clean predictions of that step (the r0
+    the trajectory used and the softmax of the logits). Copies only: the trajectory is the same with or without it."""
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
     if model.training:
         raise ValueError("Sampling needs model.eval()")
+    traced = None
+    if trace_steps is not None:
+        traced = sorted({int(s) for s in trace_steps})
+        if not traced or traced[0] < 1 or traced[-1] > int(steps):
+            raise ValueError("trace_steps must be 1-based step numbers within the sampled steps")
     shape = (condition.shape[0], JOINT_CHANNELS, *condition.shape[2:])
     if tuple(initial_noise.shape) != shape or initial_noise.dtype != condition.dtype:
         raise ValueError("initial_noise must match the joint state")
@@ -253,6 +269,7 @@ def refine_sample(model, condition, presence, edit, scaffold, *, alphas, steps, 
     scaffold = scaffold.to(condition)
     edit = edit.bool().to(condition.device)
     state = epsilon.clone()
+    trace = []
     for index, timestep in enumerate(timetable):
         state = lock_outside(state, table[timestep], edit, scaffold, epsilon, arm=arm)
         _finite("locked state", state, index)
@@ -262,14 +279,23 @@ def refine_sample(model, condition, presence, edit, scaffold, *, alphas, steps, 
         _finite("mask logits", out["mask_logits"], index)
         r0 = out["residual"] if arm == "joint" else torch.zeros_like(out["residual"])
         probabilities = out["mask_logits"].softmax(dim=1)
+        if traced is not None and index + 1 in traced:
+            trace.append({"step": index + 1, "timestep": int(timestep),
+                          "residual": r0.detach().float().cpu().clone(),
+                          "mask_probs": probabilities.detach().float().cpu().clone()})
         previous = table[timetable[index + 1]] if index + 1 < steps else table.new_tensor(1.0)
         state = ddim_x0_step(state, r0, probabilities, alpha=table[timestep], previous_alpha=previous)
         _finite("next state", state, index)
     state = lock_outside(state, table.new_tensor(1.0), edit, scaffold, epsilon, arm=arm)
     _finite("final state", state, steps)
     residual, probabilities = state[:, :1], state[:, 1:]
-    return {"residual": residual, "mask_probs": probabilities, "labels": probabilities.argmax(dim=1),
-            "steps_checked": steps}
+    result = {"residual": residual, "mask_probs": probabilities, "labels": probabilities.argmax(dim=1),
+              "steps_checked": steps}
+    if traced is not None:
+        if [entry["step"] for entry in trace] != traced:
+            raise ValueError(f"trace steps {traced} were not all reached")
+        result["trace"] = trace
+    return result
 
 
 def initial_noise(seed, shape):
