@@ -99,3 +99,83 @@ def to_image_only_grid(arrays, *, crop_mm=SELECTED["crop_mm"], out_px=SELECTED["
 def labels_back(slices, crop, frame_hw):
     """Crop-grid labels -> 1 mm frame labels (preregistered most-frequent-ID rule)."""
     return crop_back(slices, crop, frame_hw)
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# EXP-2026-019 Track C (R-crop128, R-crop96): a crop centred on the pre-op core. Additions only: every function
+# above is unchanged.
+# ----------------------------------------------------------------------------------------------------------------
+
+
+def crop_map_at(pre_foreground_zyx, centre_yx, *, crop_mm, out_px):
+    """A crop map with the structure of ``representation.make_crop_map``, centred at ``centre_yx``.
+
+    ``centre_yx`` is in frame voxel-edge units (voxel ``k`` spans ``[k, k + 1)``). The pre-op foreground gives the
+    frame size and the count of excluded foreground voxels only. With ``centre_yx`` equal to the foreground's
+    bounding-box centre, the result equals ``make_crop_map(pre_foreground_zyx, crop_mm=..., out_px=...)`` exactly.
+    """
+    foreground = np.asarray(pre_foreground_zyx, bool)
+    if foreground.ndim != 3:
+        raise ValueError("pre_foreground_zyx must be [Z, Y, X]")
+    if not foreground.any():
+        raise ValueError("Empty pre-op foreground")
+    if len(centre_yx) != 2 or not all(np.isfinite(float(c)) for c in centre_yx):
+        raise ValueError("centre_yx must be two finite numbers")
+    pixel = crop_mm / out_px
+    crop = {"crop_mm": float(crop_mm), "out_px": int(out_px), "pixel_mm": float(pixel), "axes": []}
+    for centre, size in zip(centre_yx, foreground.shape[1:]):
+        start = float(centre) - crop_mm / 2.0
+        centres = start + (np.arange(out_px) + 0.5) * pixel
+        voxel = np.floor(centres).astype(np.int64)
+        valid = (voxel >= 0) & (voxel < size)
+        nearest = np.full(size, -1, dtype=np.int64)
+        best = np.full(size, np.inf)
+        for index in np.flatnonzero(valid):  # increasing index: lower index wins exact ties
+            distance = abs(centres[index] - (voxel[index] + 0.5))
+            if distance < best[voxel[index]]:
+                best[voxel[index]], nearest[voxel[index]] = distance, index
+        crop["axes"].append({"start": float(start), "voxel": voxel, "valid": valid, "nearest": nearest})
+    covered = (crop["axes"][0]["nearest"] >= 0)[:, None] & (crop["axes"][1]["nearest"] >= 0)[None, :]
+    crop["covered_yx"] = covered
+    crop["excluded_foreground_voxels"] = int((foreground & ~covered[None]).sum())
+    return crop
+
+
+def core_centroid_yx(core_zyx):
+    """In-plane centroid of a 3D core in frame voxel-edge units: the mean voxel index plus 0.5 on Y and X."""
+    core = np.asarray(core_zyx, bool)
+    if core.ndim != 3:
+        raise ValueError("core_zyx must be [Z, Y, X]")
+    if not core.any():
+        raise ValueError("Empty core: no centre")
+    _, rows, cols = np.nonzero(core)
+    return float(rows.mean() + 0.5), float(cols.mean() + 0.5)
+
+
+def core_centred_crop(core_zyx, pre_foreground_zyx, *, crop_mm, out_px):
+    """``crop_map_at`` centred on the core's projected centroid (pre-op information only, inference-safe).
+
+    For a scenario slab pass the slab's core; for a whole volume, the whole core. Both arrays must share Y and X."""
+    core = np.asarray(core_zyx, bool)
+    if core.shape[1:] != np.asarray(pre_foreground_zyx).shape[1:]:
+        raise ValueError("core_zyx and pre_foreground_zyx differ in Y or X")
+    crop = crop_map_at(pre_foreground_zyx, core_centroid_yx(core), crop_mm=crop_mm, out_px=out_px)
+    crop["centre_yx"] = list(core_centroid_yx(core))
+    return crop
+
+
+def core_fit(core_zyx, crop, *, margin_mm, spacing_zyx=(1.0, 1.0, 1.0)):
+    """Does the core dilated by ``margin_mm`` (3D Euclidean, in the given array) lie inside the crop's coverage?
+
+    Returns ``{"margin_mm", "outside_voxels", "outside_pixels", "fits"}``: dilated voxels whose (Y, X) the crop does
+    not cover, the same projected onto the plane, and whether there are none. Voxels beyond the array are unseen."""
+    core = np.asarray(core_zyx, bool)
+    if not core.any():
+        raise ValueError("Empty core")
+    distance = ndimage.distance_transform_edt(~core, sampling=[float(s) for s in spacing_zyx])
+    dilated = distance <= float(margin_mm) + 1e-9
+    covered = np.asarray(crop["covered_yx"], bool)
+    outside_voxels = int((dilated & ~covered[None]).sum())
+    outside_pixels = int((dilated.any(axis=0) & ~covered).sum())
+    return {"margin_mm": float(margin_mm), "outside_voxels": outside_voxels, "outside_pixels": outside_pixels,
+            "fits": outside_voxels == 0}

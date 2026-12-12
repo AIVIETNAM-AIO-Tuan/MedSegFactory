@@ -1,0 +1,134 @@
+{
+  "experiment": "EXP-2026-019",
+  "track": "C",
+  "version": "ret-diagnosis-trackC-v1",
+  "card": "experiments/registry/EXP-2026-019.md",
+  "approved": "2026-12-12: card rev 2 (Codex review C18-01..18 built in); the researcher asked to implement it; the six open choices were taken as the card proposed (card section 'Lua chon da chot')",
+  "scope": "session 1, Track C only: mask representations through the frozen SD 1.5 VAE (no diffusion sampling, K1 unchanged). Real labels of the accepted RHUH TRAIN roster and r2's synthetic scenario masks (declared development) select; RHUH validation labels are report-only; the QC-excluded export case is audit-only; no test case. Passing says a representation carries the pieces, not that images and labels pair; not a clinical claim",
+  "models": {
+    "sd_repo": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+    "precision": "fp32"
+  },
+  "frozen_configs": {
+    "EXP-2026-001": "configs/experiments/EXP-2026-001.json",
+    "EXP-2026-010": "configs/experiments/EXP-2026-010.json"
+  },
+  "parent": {
+    "r2": {
+      "drive_run": ["EXP-2026-017", "EXP-2026-017_k1_skeleton_fixes_r2"],
+      "manifest": "manifest_session1_2.json",
+      "manifest_sha256": "6023be314a6a026df8044612cf46238b2a61bb2ff4aaa0b572fc1cd0f4b7f15d",
+      "labels": ["V1", "V2", "V3", "V4", "V5", "V6", "V7"],
+      "session": 1
+    },
+    "k1": {
+      "drive_run": ["EXP-2026-010", "train", "K1_r1"],
+      "record_sha256": "365501817fb08a2e786cdfb9aa9c0dc82969fb58f1721bed866d9ae702296855",
+      "training_members": 24,
+      "bundle": {
+        "drive_path": "text3d_gpu_inputs_20261205_r1.zip",
+        "sha256": "76145a026134267e3cdd4c78a0121bd36466645e6ce07b0a0a1d82dbe9ab20c8",
+        "note": "K1's soft cavity p of the 24 accepted TRAIN cases (EXP-2026-014 D0 private bundle, copied byte for byte from K1's own path), path relative to the Drive RHUH-GBM folder, read by text3d_gpu_data.load_bundle. Aliases T01..T24 are bound to the sorted TRAIN roster by each source export's SHA-256. Checked 2026-12-12 on the laptop: 24/24 bound, soft_ml, ml_at_least_half and max_p equal K1_r1's record exactly, worst grid_soft_sum relative difference 8.9e-7"
+      }
+    },
+    "lumiere_run": ["LUMIERE_derived", "EXP-2026-005", "r2"],
+    "rhuh_split_sha256": "5c54b1714e36ed23fe3d3e3a410d2fd8f1fa547961f124df52bf106d822ff55b",
+    "rhuh_policy_sha256": "ce5d6b4a72357079a40628ddda3aec2428afda35148a58a283e88de5260a3a46",
+    "hash_rule": "split and policy hashes are e_series.sha256_of (canonical JSON), as K1_r1's lineage records them"
+  },
+  "cohort": {
+    "train_ret_cases": 7,
+    "train_ret_pieces": 14,
+    "val_ret_cases": 2,
+    "audit_ret_cases": 2,
+    "audit_ret_pieces": 2,
+    "scenario_pieces": 20,
+    "note": "counts checked on the laptop's exports on 2026-12-12 (26-connectivity); a selection-set count that differs stops Track C, a report-only or audit count that differs is recorded"
+  },
+  "geometry": {
+    "out_px": 512,
+    "latent_px": 64,
+    "fit_margin_mm": 10.0
+  },
+  "crops": {
+    "crop192": {"crop_mm": 192.0, "centre": "pre_foreground_bbox"},
+    "core128": {"crop_mm": 128.0, "centre": "core_centroid"},
+    "core96": {"crop_mm": 96.0, "centre": "core_centroid"}
+  },
+  "variants": {
+    "R0": {"kind": "vae", "crop": "crop192", "code": "binary"},
+    "R-thr0.4": {"kind": "threshold", "source": "R0", "thresholds": [0.5, 0.5, 0.4]},
+    "R-thr0.3": {"kind": "threshold", "source": "R0", "thresholds": [0.5, 0.5, 0.3]},
+    "R-thr0.2": {"kind": "threshold", "source": "R0", "thresholds": [0.5, 0.5, 0.2]},
+    "R-dec": {"kind": "decoder", "source": "R0"},
+    "R-crop128": {"kind": "vae", "crop": "core128", "code": "binary"},
+    "R-crop96": {"kind": "vae", "crop": "core96", "code": "binary"},
+    "R-sdf1.5": {"kind": "vae", "crop": "crop192", "code": "sdf", "tau_mm": 1.5, "bias_mm": 0.0},
+    "R-sdf3": {"kind": "vae", "crop": "crop192", "code": "sdf", "tau_mm": 3.0, "bias_mm": 0.0},
+    "R-sdf+": {"kind": "vae", "crop": "crop192", "code": "sdf", "tau_mm": 1.5, "bias_mm": 1.0}
+  },
+  "selection_order": [
+    ["R-thr0.4", "R-thr0.3", "R-thr0.2"],
+    ["R-dec"],
+    ["R-crop128"],
+    ["R-crop96"],
+    ["R-sdf1.5", "R-sdf3", "R-sdf+"]
+  ],
+  "rule": {
+    "thickness_split_mm": 3.0,
+    "kept_retention": 0.5,
+    "kept_share_min": 0.9,
+    "median_dice_min": 0.7,
+    "median_fp_ml_max": 0.02,
+    "id_dice_drop_max": 0.02,
+    "min_components": 3,
+    "fp_readouts": "both: the valid region outside the pieces on the decision slices, and the slices with an empty ID 3 reference (the larger per unit); each median over the selection units <= the limit",
+    "id_drops": "median over cases of the paired Dice drop vs R0: ID 1 of mask C, ID 2 of mask E, ID 2 of the real TRAIN labels; each <= the limit"
+  },
+  "parity": {
+    "flag_below": 0.99,
+    "block_below": 0.95,
+    "masks": ["C", "E", "T"],
+    "note": "R0 on r2's scenario masks against r2's phase-V decoded masks, Dice per class over the slab; the card names decoded_T, C and E are checked with the same rule (stricter)"
+  },
+  "decoder": {
+    "widths": [128, 64, 32, 32],
+    "steps": 3000,
+    "batch": 16,
+    "learning_rate": 0.001,
+    "weight_decay": 0.0001,
+    "seed": 2026,
+    "positive_pool_probability": 0.5,
+    "cavity_p_min": 0.5,
+    "log_every": 100,
+    "id1_check": {
+      "exact": ["soft_ml", "ml_at_least_half", "max_p"],
+      "grid_soft_sum_relative": 1e-5,
+      "note": "card: ID 1 from K1's bundle; no bundle -> R-dec BLOCKED. The bundle's p must reproduce K1_r1's recorded per-case statistics (region_ml needs the T1/T2 region and is not derivable from p); any miss leaves R-dec BLOCKED and the rest of Track C runs"
+    }
+  },
+  "image_round_trip": {
+    "variants": ["R0", "R-crop128", "R-crop96"],
+    "cases": "the 24 accepted TRAIN cases, post-op image",
+    "region": "pre-op core dilated 10 mm (3D) inside post_support and inside the coverage of all three crops",
+    "scale": "f = (x - mu) / (brain - mu) with mu = scaffold.fill_value(pre) and brain = median(pre over the pre-op foreground), the project's level"
+  },
+  "d3_latents": {
+    "drive_run": ["EXP-2026-019"],
+    "default_run_tag": "EXP-2026-019_trackA_r1",
+    "index": "d3/mask_latents_index.json",
+    "contract": "index JSON {'files': [relative npz paths]}; each npz holds 'mask_latents' [N, 4, 64, 64] (float16 or float32, scaled by the VAE scaling factor, on K1's 192 mm working grid) and optionally 'reference_grid' [N, 512, 512] uint8. Absent: the K1-latent part of R-dec is PENDING, nothing else waits"
+  },
+  "batch": {"vae": 6, "decoder_eval": 16},
+  "output": {
+    "drive_base": ["RHUH-GBM", "synthesis"],
+    "drive_run": ["EXP-2026-019"],
+    "expect_in_base": ["EXP-2026-001"]
+  },
+  "storage": "decoded labels uint8 on the encoded slices of each unit (npz, compressed); readouts JSON; no image is saved",
+  "estimates": {
+    "vae_passes": "about 6 VAE encode+decode passes per mask slice: 7 scenario cases x 3 masks x 12 slices, about 489 labelled TRAIN slices, val and audit; plus about 3,700 TRAIN slices encoded once for R-dec and about 3,600 image round trips",
+    "A100_minutes": "about 20-40 (card), an estimate; R-dec's 3,000 steps a few minutes; K1's cavity p comes from the 4 MB bundle (seconds)",
+    "L4_minutes": "about 45-90, an estimate (not measured)"
+  }
+}

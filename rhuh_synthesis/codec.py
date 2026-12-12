@@ -104,3 +104,104 @@ MASK_CODECS = {
     "scalar_id_over_max_rgb": (encode_mask, decode_mask),
     "class_separated_rgb": (encode_mask_channels, decode_mask_channels),
 }
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# EXP-2026-019 Track C (mask representation through the VAE). Additions only: every function above is unchanged.
+# ----------------------------------------------------------------------------------------------------------------
+
+
+def decode_mask_channels_per_class(decoded, thresholds, ids=CLASS_IDS):
+    """[..., 3, H, W] decoder output in [-1, 1] -> [..., H, W] uint8 IDs, one threshold per class (R-thr).
+
+    On the [0, 1] scale a class is a candidate where its channel exceeds its own threshold; among the candidates the
+    strongest channel wins and an exact tie goes to the higher ID, as in ``decode_mask_channels``; no candidate gives
+    background. With every threshold equal to ``t`` the result equals ``decode_mask_channels(decoded, ids, t)`` bit
+    for bit. Thresholds must lie in [0, 1). Non-finite decoder output is refused (the card's stop condition: that
+    unit failed), where ``decode_mask_channels`` would quietly give background.
+    """
+    decoded = np.asarray(decoded, dtype=np.float64)
+    if decoded.shape[-3] != len(ids):
+        raise ValueError(f"Expected {len(ids)} channels on axis -3")
+    limits = np.asarray(thresholds, dtype=np.float64)
+    if limits.shape != (len(ids),):
+        raise ValueError(f"Expected {len(ids)} thresholds, got shape {limits.shape}")
+    if not np.isfinite(limits).all() or limits.min() < 0.0 or limits.max() >= 1.0:
+        raise ValueError("Every threshold must lie in [0, 1)")
+    if not np.isfinite(decoded).all():
+        raise ValueError("Non-finite decoder output")
+    unit = np.clip(decoded / 2.0 + 0.5, 0.0, 1.0)
+    candidate = unit > limits.reshape((len(ids), 1, 1))
+    masked = np.where(candidate, unit, -1.0)  # a candidate is > its threshold >= 0, so -1 never wins
+    reversed_channels = np.flip(masked, axis=-3)  # argmax keeps the first max -> highest ID on ties
+    winner = (len(ids) - 1) - np.argmax(reversed_channels, axis=-3)
+    id_lookup = np.asarray(ids, dtype=np.uint8)
+    return np.where(candidate.any(axis=-3), id_lookup[winner], 0).astype(np.uint8)
+
+
+def signed_distance_mm(mask_yx, pixel_mm):
+    """Signed distance in mm of each pixel of one 2D mask to the class border, positive inside (R-sdf).
+
+    The border lies on the pixel edges between inside and outside: an inside pixel holds ``(d_in - 0.5) * pixel_mm``
+    with ``d_in`` its Euclidean distance in pixels to the nearest outside pixel centre, an outside pixel
+    ``-(d_out - 0.5) * pixel_mm`` likewise, so the pixels on either side of the border hold +-0.5 pixel. Returns None
+    for an empty mask and +inf everywhere for a mask that fills the slice.
+    """
+    from scipy import ndimage
+
+    mask = np.asarray(mask_yx, bool)
+    if mask.ndim != 2:
+        raise ValueError("signed_distance_mm takes one 2D slice")
+    if not pixel_mm > 0:
+        raise ValueError("pixel_mm must be positive")
+    if not mask.any():
+        return None
+    if mask.all():
+        return np.full(mask.shape, np.inf)
+    inside = ndimage.distance_transform_edt(mask)
+    outside = ndimage.distance_transform_edt(~mask)
+    return np.where(mask, inside - 0.5, -(outside - 0.5)) * float(pixel_mm)
+
+
+def sdf_unit_threshold(tau_mm, bias_mm=0.0):
+    """The [0, 1] decode threshold of an SDF code ``tanh((sdf + b) / tau)``: ``(1 + tanh(b / tau)) / 2``.
+
+    ``b = 0`` gives 0.5, the threshold of ``decode_mask_channels``."""
+    if not tau_mm > 0:
+        raise ValueError("tau_mm must be positive")
+    return float(0.5 * (1.0 + np.tanh(float(bias_mm) / float(tau_mm))))
+
+
+def encode_mask_sdf(labels, *, pixel_mm, tau_mm, bias_mm=0.0, ids=CLASS_IDS):
+    """[..., H, W] labels -> [..., 3, H, W] float32: each class channel ``tanh((sdf_mm + b) / tau)`` (R-sdf, R-sdf+).
+
+    ``sdf_mm`` is ``signed_distance_mm`` of that class on that slice (positive inside). A class absent from a slice
+    holds -1 everywhere on it; a class filling a slice holds +1. ``b > 0`` thickens every class by ``b`` mm before
+    the VAE; ``decode_mask_sdf`` with the same ``b`` takes it off again.
+    """
+    labels = np.asarray(labels)
+    if len(ids) != 3:
+        raise ValueError("The class-separated RGB codec needs exactly three IDs")
+    if labels.ndim < 2:
+        raise ValueError("labels must be [..., H, W]")
+    unexpected = np.setdiff1d(np.unique(labels), (0,) + tuple(ids))
+    if unexpected.size:
+        raise ValueError(f"Labels outside 0 and {tuple(ids)}: {unexpected.tolist()}")
+    if not tau_mm > 0:
+        raise ValueError("tau_mm must be positive")
+    height, width = labels.shape[-2:]
+    flat = labels.reshape((-1, height, width))
+    out = np.full((flat.shape[0], len(ids), height, width), -1.0, dtype=np.float32)
+    for n, one in enumerate(flat):
+        for c, label_id in enumerate(ids):
+            sdf = signed_distance_mm(one == label_id, pixel_mm)
+            if sdf is not None:
+                out[n, c] = np.tanh((sdf + float(bias_mm)) / float(tau_mm)).astype(np.float32)
+    return out.reshape(labels.shape[:-2] + (len(ids), height, width))
+
+
+def decode_mask_sdf(decoded, *, tau_mm, bias_mm=0.0, ids=CLASS_IDS):
+    """[..., 3, H, W] decoder output -> [..., H, W] uint8 IDs for an SDF code: the strongest channel wins where its
+    [0, 1] value exceeds ``sdf_unit_threshold(tau_mm, bias_mm)``, ties to the higher ID (``decode_mask_channels``
+    with that threshold). Without the VAE, ``decode_mask_sdf(encode_mask_sdf(x))`` returns ``x``."""
+    return decode_mask_channels(decoded, ids=ids, threshold=sdf_unit_threshold(tau_mm, bias_mm))

@@ -50,9 +50,25 @@ the sampler runs exactly as described above.
 - Localized editing runs with the frozen DDIM configuration only (``model.reference_ddim_scheduler``, epsilon
   prediction), the configuration it is tested with. Its source latents and base noise must be finite floating-point
   tensors, and non-finite output latents stop the run, so that the final composition cannot hide them.
+
+Two modes of EXP-2026-019 (Track A), off by default; ``sample_pairs`` runs them, ``sample_sequence`` refuses them:
+
+- Mask contrast guidance (D1): with ``edit.fixed_mask``, ``edit.contrast_mask`` (the clean latent of a control mask,
+  e.g. the scenario mask without ID 3) and ``edit.contrast_weight`` w other than 1, each step runs six rows
+  ``[image (text), image (uncond), image (text); mask (text), mask (uncond), control (text)]`` in ONE model call
+  (``_guided_eps_contrast``): the JCA ``chunk(2)`` then pairs the third image row with the control mask row. The
+  control row is the control mask noised to timestep 0 with the stored mask noise, at timestep 0, like the fixed
+  mask; the third image row shares the image latents, conditions and text of the first. The image epsilon is
+  ``uncond + scale * (text - uncond) + (w - 1) * (text - control)``; the mask epsilon is the usual one. With w = 1 the
+  control mask is checked but not used: the four-row path runs unchanged.
+- Fixed image (D3, reading): with ``edit.fixed_image``, the image rows hold the source image latent noised to
+  timestep 0 with the stored image noise, at timestep 0, at every step, and are never updated
+  (``_guided_eps_reading``); the mask rows start from the stored mask noise at the first timestep and denoise as the
+  free mask stream does. The returned image is the clean source image latent.
 """
 
 import inspect
+import math
 import operator
 from dataclasses import dataclass
 from typing import Optional
@@ -78,8 +94,17 @@ class LocalizedEdit:
     - ``fixed_mask``: the mask rows hold ``source_mask`` noised to timestep 0 (with ``base_noise[B:]``), at
       timestep 0, throughout; the returned mask is ``source_mask``.
     - ``mask_release_t`` (with ``fixed_mask`` only): a timestep of the run after its first one, where the fixed mask
-      is released once and denoises with the image from then on (module docstring). Last field, so that positional
-      constructions of the earlier fields keep their meaning; None keeps every earlier run unchanged.
+      is released once and denoises with the image from then on (module docstring). None keeps every earlier run
+      unchanged.
+    - ``contrast_mask`` [B, C, h, w] and ``contrast_weight`` (EXP-2026-019 D1, with ``fixed_mask`` only): the clean
+      latent of the control mask and the weight w of the mask contrast guidance (module docstring). w = 1 (default)
+      runs the four-row path; another w needs ``contrast_mask``.
+    - ``fixed_image`` (EXP-2026-019 D3): the image rows hold ``source_image`` noised to timestep 0 (with
+      ``base_noise[:B]``), at timestep 0, throughout; the mask rows start from ``base_noise[B:]`` (``t_start`` None)
+      and denoise. Not with ``fixed_mask``, ``mask_release_t`` or ``contrast_mask``.
+
+    The fields after ``fixed_mask`` come last and default off, so that positional constructions of the earlier fields
+    keep their meaning.
     """
 
     source_image: torch.Tensor
@@ -90,6 +115,9 @@ class LocalizedEdit:
     t_start: Optional[int] = None
     fixed_mask: bool = False
     mask_release_t: int | None = None
+    contrast_mask: torch.Tensor | None = None
+    contrast_weight: float = 1.0
+    fixed_image: bool = False
 
 
 def latent_support(region, cell=8):
@@ -128,13 +156,50 @@ def _checked_edit(edit, shape, device, dtype):
         tensor = getattr(edit, name)
         if not tensor.is_floating_point() or not bool(torch.isfinite(tensor).all()):
             raise ValueError(f"edit.{name} must be a finite floating-point tensor")
-    return {
+    checked = {
         "source_image": edit.source_image.to(device=device, dtype=dtype),
         "source_mask": edit.source_mask.to(device=device, dtype=dtype),
         "base_noise": edit.base_noise.to(device=device, dtype=dtype),
         "image_region": edit.image_region.to(device=device),
         "mask_region": edit.mask_region.to(device=device),
     }
+    if edit.contrast_mask is not None:  # EXP-2026-019 D1
+        tensor = edit.contrast_mask
+        if not torch.is_tensor(tensor) or tuple(tensor.shape) != (batch, channels, height, width):
+            raise ValueError(f"edit.contrast_mask must be a tensor shaped {(batch, channels, height, width)}")
+        if not tensor.is_floating_point() or not bool(torch.isfinite(tensor).all()):
+            raise ValueError("edit.contrast_mask must be a finite floating-point tensor")
+        checked["contrast_mask"] = tensor.to(device=device, dtype=dtype)
+    return checked
+
+
+def _edit_modes(edit):
+    """``(contrast weight or None, fixed image)`` of an edit, after the checks of EXP-2026-019's fields.
+
+    The weight is returned only when the six-row path runs (a control mask and w other than 1); w = 1 keeps the
+    four-row path. The modes exclude each other and the release (module docstring).
+    """
+    weight = edit.contrast_weight
+    if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight):
+        raise TypeError("contrast_weight must be a finite real number")
+    if weight < 1:
+        raise ValueError(f"contrast_weight must be >= 1 (1 runs the four-row path), got {weight}")
+    if not isinstance(edit.fixed_image, bool):
+        raise TypeError("fixed_image must be a bool")
+    if edit.contrast_mask is not None:
+        if not edit.fixed_mask:
+            raise ValueError("contrast_mask guides against a fixed control mask: set fixed_mask as well")
+        if edit.mask_release_t is not None:
+            raise ValueError("contrast_mask does not combine with mask_release_t")
+    elif weight != 1:
+        raise ValueError("A contrast_weight other than 1 needs contrast_mask")
+    if edit.fixed_image:
+        if edit.fixed_mask or edit.mask_release_t is not None or edit.contrast_mask is not None:
+            raise ValueError("fixed_image reads a mask from noise: not with fixed_mask, mask_release_t or contrast_mask")
+        if edit.t_start is not None:
+            raise ValueError("fixed_image starts the mask rows from noise: t_start must be None")
+    contrast = float(weight) if edit.contrast_mask is not None and weight != 1 else None
+    return contrast, edit.fixed_image
 
 
 def _noised(scheduler, clean, noise, timestep):
@@ -262,6 +327,7 @@ def sample_pairs(
     shape = (2 * batch, latent_channels, height, width)
     timesteps = scheduler.timesteps
     release = None
+    contrast, reading = None, False  # EXP-2026-019's modes, off unless the edit sets them
     if edit is not None:
         if initial_latents is not None:
             raise ValueError("Pass either initial_latents or edit, not both")
@@ -271,6 +337,7 @@ def sample_pairs(
         if mismatches:
             raise ValueError(f"Localized editing runs with the frozen DDIM configuration only; differs in {mismatches}")
         local = _checked_edit(edit, (batch, latent_channels, height, width), device, dtype)
+        contrast, reading = _edit_modes(edit)
         timesteps = timesteps[_start_index(timesteps, edit.t_start):]
         release = _release_t(edit, timesteps)
         source = torch.cat([local["source_image"], local["source_mask"]], dim=0)
@@ -280,6 +347,14 @@ def sample_pairs(
             latents = _noised(scheduler, source, local["base_noise"], timesteps[0])
         if edit.fixed_mask:  # the scenario mask at timestep 0, noised as training noises a row there
             fixed_rows = _noised(scheduler, local["source_mask"], local["base_noise"][batch:], 0)
+        if contrast is not None:  # D1: the control mask at timestep 0 with the same stored mask noise
+            contrast_rows = _noised(scheduler, local["contrast_mask"], local["base_noise"][batch:], 0)
+            contrast_states = torch.cat([image_cond_emb, image_uncond_emb, image_cond_emb,
+                                         mask_cond_emb, mask_uncond_emb, mask_cond_emb], dim=0)
+            contrast_z = torch.cat([z_pre, z_pre, z_pre], dim=0)
+            contrast_m = torch.cat([m_pre, m_pre, m_pre], dim=0)
+        if reading:  # D3: the image at timestep 0 with the stored image noise, never updated
+            image_rows = _noised(scheduler, local["source_image"], local["base_noise"][:batch], 0)
     elif initial_latents is None:
         latents = randn_tensor(shape, generator=generator, device=device, dtype=dtype)
         latents = latents * scheduler.init_noise_sigma
@@ -304,8 +379,18 @@ def sample_pairs(
                 mask_latents = fixed_rows
             else:
                 mask_latents = torch.where(local["mask_region"], mask_latents, anchor[batch:])
-        image_pred, mask_pred = _guided_eps(unet, scheduler, t, image_latents, mask_latents, z_rows, m_rows,
-                                            encoder_hidden_states, guidance_scale, fixed_rows if fixed else None)
+            if reading:
+                image_latents = image_rows
+        if contrast is not None:
+            image_pred, mask_pred = _guided_eps_contrast(unet, scheduler, t, image_latents, fixed_rows, contrast_rows,
+                                                         contrast_z, contrast_m, contrast_states, guidance_scale,
+                                                         contrast)
+        elif reading:
+            image_pred, mask_pred = _guided_eps_reading(unet, scheduler, t, image_rows, mask_latents, z_rows, m_rows,
+                                                        encoder_hidden_states, guidance_scale)
+        else:
+            image_pred, mask_pred = _guided_eps(unet, scheduler, t, image_latents, mask_latents, z_rows, m_rows,
+                                                encoder_hidden_states, guidance_scale, fixed_rows if fixed else None)
         stepped = scheduler.step(
             torch.cat([image_pred, mask_pred], dim=0),
             t,
@@ -316,8 +401,13 @@ def sample_pairs(
         image_latents, mask_latents = stepped[:batch], stepped[batch:]
         if fixed:
             mask_latents = fixed_rows
+        if reading:
+            image_latents = image_rows
     if edit is not None:  # after the last step, the clean source outside the regions
-        image_latents = torch.where(local["image_region"], image_latents, local["source_image"])
+        if reading:  # the image was never sampled: the clean source image latent
+            image_latents = local["source_image"]
+        else:
+            image_latents = torch.where(local["image_region"], image_latents, local["source_image"])
         if fixed:
             mask_latents = local["source_mask"]
         else:
@@ -342,6 +432,48 @@ def _guided_eps(unet, scheduler, t, image_latents, mask_latents, z_rows, m_rows,
     if fixed_rows is not None:
         noisy = torch.cat([noisy[: 2 * batch], fixed_rows, fixed_rows], dim=0)
         unet_t = torch.cat([t.expand(2 * batch), torch.zeros(2 * batch, dtype=t.dtype, device=t.device)])
+    model_input = stack_unet_input(noisy[: 2 * batch], noisy[2 * batch :], z_rows, m_rows)
+    noise_pred = unet(model_input, unet_t, encoder_hidden_states=encoder_hidden_states, return_dict=False)[0]
+    image_text, image_uncond, mask_text, mask_uncond = noise_pred.chunk(4, dim=0)
+    return (image_uncond + guidance_scale * (image_text - image_uncond),
+            mask_uncond + guidance_scale * (mask_text - mask_uncond))
+
+
+def _guided_eps_contrast(unet, scheduler, t, image_latents, fixed_rows, contrast_rows, z_rows, m_rows,
+                         encoder_hidden_states, guidance_scale, weight):
+    """EXP-2026-019 D1: one six-row model call and the mask contrast guidance: ``(image epsilon, mask epsilon)``.
+
+    Rows ``[image (text), image (uncond), image (text); mask (text), mask (uncond), control (text)]``: three image
+    rows of the same latents at timestep ``t``, then the fixed mask rows and the control mask rows at timestep 0, never
+    scaled (as ``_guided_eps`` does with ``fixed_rows``). ``z_rows``/``m_rows`` hold the conditions three times and
+    ``encoder_hidden_states`` the six embeddings in row order, so the JCA ``chunk(2)`` pairs image row ``i`` with
+    mask row ``i``. The image epsilon is ``uncond + scale * (text - uncond) + (weight - 1) * (text - control)``.
+    """
+    batch = image_latents.shape[0]
+    noisy = torch.cat([image_latents, image_latents, image_latents, fixed_rows, fixed_rows, contrast_rows], dim=0)
+    noisy = scheduler.scale_model_input(noisy, t)
+    noisy = torch.cat([noisy[: 3 * batch], fixed_rows, fixed_rows, contrast_rows], dim=0)
+    unet_t = torch.cat([t.expand(3 * batch), torch.zeros(3 * batch, dtype=t.dtype, device=t.device)])
+    model_input = stack_unet_input(noisy[: 3 * batch], noisy[3 * batch :], z_rows, m_rows)
+    noise_pred = unet(model_input, unet_t, encoder_hidden_states=encoder_hidden_states, return_dict=False)[0]
+    image_text, image_uncond, image_control, mask_text, mask_uncond, _ = noise_pred.chunk(6, dim=0)
+    return (image_uncond + guidance_scale * (image_text - image_uncond) + (weight - 1.0) * (image_text - image_control),
+            mask_uncond + guidance_scale * (mask_text - mask_uncond))
+
+
+def _guided_eps_reading(unet, scheduler, t, image_rows, mask_latents, z_rows, m_rows, encoder_hidden_states,
+                        guidance_scale):
+    """EXP-2026-019 D3: one model call with the image rows fixed at timestep 0: ``(image epsilon, mask epsilon)``.
+
+    Rows ``[image (text), image (uncond), mask (text), mask (uncond)]`` as in ``_guided_eps``; the image rows are
+    ``image_rows`` at timestep 0, never scaled, and the mask rows the current mask latents at ``t``. The image epsilon
+    is returned for the joint scheduler step only: the caller resets the image rows after it.
+    """
+    batch = image_rows.shape[0]
+    noisy = torch.cat([image_rows, image_rows, mask_latents, mask_latents], dim=0)
+    noisy = scheduler.scale_model_input(noisy, t)
+    noisy = torch.cat([image_rows, image_rows, noisy[2 * batch :]], dim=0)
+    unet_t = torch.cat([torch.zeros(2 * batch, dtype=t.dtype, device=t.device), t.expand(2 * batch)])
     model_input = stack_unet_input(noisy[: 2 * batch], noisy[2 * batch :], z_rows, m_rows)
     noise_pred = unet(model_input, unet_t, encoder_hidden_states=encoder_hidden_states, return_dict=False)[0]
     image_text, image_uncond, mask_text, mask_uncond = noise_pred.chunk(4, dim=0)
@@ -418,6 +550,8 @@ def sample_sequence(
         raise ValueError(f"Localized editing runs with the frozen DDIM configuration only; differs in {mismatches}")
     device, dtype = z_pre.device, image_cond_emb.dtype
     local = _checked_edit(edit, (length, latent_channels, height, width), device, dtype)
+    if _edit_modes(edit) != (None, False) or edit.contrast_mask is not None:
+        raise ValueError("sample_sequence runs neither the mask contrast guidance nor fixed_image: use sample_pairs")
     scheduler.set_timesteps(num_inference_steps, device=device)
     timesteps = scheduler.timesteps[_start_index(scheduler.timesteps, edit.t_start):]
     source = torch.cat([local["source_image"], local["source_mask"]], dim=0)
