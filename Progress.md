@@ -1984,3 +1984,22 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   labels); phase G on the 4 LUMIERE cases (checked on Colab before any GPU unit). No image viewed.
 - Next: the researcher runs the r2 notebook on a Colab GPU; then --summarize and --axis1 locally and the image review.
   Still waiting on the researcher: recording EXP-2026-016 r1's label and check 0 r1's results; the 4 rET cases.
+
+## 2026-12-12 - EXP-2026-018 pilot card restored; Codex's review built into EXP-2026-019 and EXP-2026-020
+
+- Claude's plan card (rev 1, number 018) was copied with a plain `cp` over the pilot card Codex had created three
+  minutes earlier for `EXP-2026-018_joint_voxel_local_r1`. Codex's 12:44 edits never landed and the setup snapshot
+  captured Claude's plan. The pilot's text was recovered from Codex's session log (S1 as on disk, S2 with the 12:44
+  edits; private copies under data/RHUH-GBM/qc/exp018_plan_review_20261212_r1/) and EXP-2026-018 is the pilot's card
+  again, with its run record and the researcher's review verbatim. No run file was changed.
+- Researcher: "bạn coi lại review từ phía codex xem hợp lý thì giữ, không thì thôi và đưa lý do rồi triển khai sau".
+  All of C18-01 to C18-20 were checked; all kept in substance. Changed: separate cards instead of child protocols
+  (EXP-2026-019 = Claude's A-C plan rev 2; EXP-2026-020 = Codex's Track D, locked); Codex's links not copied
+  (unverified); Track D uses the pilot's 100-step schedule (Codex's text said 1,000).
+- Checked locally before accepting: accepted roster 24 cases, 7 rET, 14 components (26-connectivity); the frozen
+  train split has 9 rET patients, 1 excluded by the policy, 1 not exported (C18-05). At every T piece voxel of r2,
+  mask C carries ID 1 (C18-08), so D1 now contrasts T with T minus ID 3 (M_no3).
+- The six open choices were taken as proposed (D4 if E4 weights exist; D0 3 seeds; w 4 and 12; lambda 10; session 1
+  first; notebooks run on A100 or G4).
+- Next: implement EXP-2026-020 D-G and D-capacity first (researcher's priority), then EXP-2026-019 session 1.
+  NOT RUN: anything on a GPU.
