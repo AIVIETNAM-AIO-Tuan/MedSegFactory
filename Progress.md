@@ -2017,3 +2017,20 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   soft-cavity bundle; D2 separates signal retention from label response and picks the main t from retention; NA is
   never a negative (NA-sensitivity rule); Track B counts benefit and safety on the same case.
 - The implementer agents were sent the changes. NOT RUN: anything on a GPU.
+
+## 2026-12-12 - EXP-2026-019 session 1 and EXP-2026-020 implemented (not run)
+
+- EXP-2026-019 session 1: code 55c7ce8, notebooks pinned 37ccccd (Track A D0-D4 on K1; Track C mask
+  representation through the VAE). Review fixes: R0 heads Track C's selection order (label <decision>_R0 = no
+  change needed); audit set is 2 rET cases with 2 pieces (both excluded by the acceptance policy; one export in
+  export_v1/train_r2). Tests run locally: Track C 64 passed; Track A plus sampler 79 passed; worktree regression set
+  172 passed; ruff clean. Known before running: TINY_COMPONENT_PRESERVATION is INCONCLUSIVE by count (2 pieces
+  < 3 mm in the selection set).
+- EXP-2026-020 (priority): code caf280f, notebook pinned 392b7e3. The pilot's modules, script and config (Codex)
+  added unchanged. Tests run locally: 48 (card 020) + 45 (pilot) passed; ruff clean. CPU phase G on real exports:
+  inputs READY; P1 has 2 eligible components (41 and 3 voxels), all 135 ID3 voxels in the alpha = 1 core; F covers
+  about 88% of P1's patch (S includes ID2 cells).
+- Pushed to the fork branch exp-2026-017-skeleton-fixes; pinned notebooks copied into the main tree's notebooks/.
+- NOT RUN: anything on a GPU or Colab. Next: run EXP-2026-020 capacity r1 (about 35-45 min A100, estimate), then
+  EXP-2026-019 session 1 (Track A about 4-4.5 h, Track C about 20-40 min A100, estimates). Session 2 (Track B) not
+  implemented.

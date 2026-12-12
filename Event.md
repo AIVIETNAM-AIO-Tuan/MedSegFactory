@@ -2391,3 +2391,12 @@ after run r1.
   must generate (8 mm cells of W, POST ID2, ID3, dilated 3 mm) instead of K1's edit region; the scaffold uses any
   pooling. Not changed: cases, patch, thresholds, seeds. The coarse POST location in S is an oracle hint allowed only
   for the TRAIN capacity test; D-SCENARIO must build S from PRE only.
+
+## 2026-12-12 - Implementation decisions (EXP-2026-019 session 1, EXP-2026-020)
+
+- Track C: R0 counts as R-thr's 0.5 member and heads the selection order, so a passing current representation is
+  labelled as needing no change. Recorded in the card before any run.
+- EXP-2026-020: labels and image evidence are checked at every eligible component (P1 has two), stricter than the
+  card's single tiny piece; F ∩ patch empty is INCONCLUSIVE_CAPACITY_INPUT.
+- The EXP-2026-018 pilot's code and config are committed unchanged on the feature branch so that EXP-2026-020 can
+  reuse its data loader and trunk.
