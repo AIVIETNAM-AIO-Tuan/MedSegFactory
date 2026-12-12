@@ -2003,3 +2003,17 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   first; notebooks run on A100 or G4).
 - Next: implement EXP-2026-020 D-G and D-capacity first (researcher's priority), then EXP-2026-019 session 1.
   NOT RUN: anything on a GPU.
+
+## 2026-12-12 - Codex round-2 review built into EXP-2026-019 rev 3 and EXP-2026-020 rev 2
+
+- Researcher: "codex đã sửa lần cuối đọc rồi bắt đầu triển khai đi bạn". Codex's round-2 comments (C19-R2-00..04,
+  C20-R2-00..05; annotated copies backed up under data/RHUH-GBM/qc/exp018_plan_review_20261212_r1/*_1424.md) were
+  checked and all kept; markers removed, text built into the cards.
+- EXP-2026-020: Codex's CPU audit showed the 8 mm majority scaffold gives P1 no edit region in its patch (K_oracle 0,
+  F 0; all 135 ID3 voxels outside F). Rev 2: any-pooled scaffold; refiner support S = 8 mm cells of W, POST ID2, ID3
+  dilated 3 mm, decoupled from K1's U (oracle coarse location, TRAIN only); trajectory locked outside F in training
+  and sampling; base cavity validity defined and scored at D-G; four mutually exclusive D-read readouts.
+- EXP-2026-019: PARITY_DRIFT regenerates T_w1 and C for all seeds before D0/D1; D3 no longer blocked by a missing
+  soft-cavity bundle; D2 separates signal retention from label response and picks the main t from retention; NA is
+  never a negative (NA-sensitivity rule); Track B counts benefit and safety on the same case.
+- The implementer agents were sent the changes. NOT RUN: anything on a GPU.
