@@ -1,0 +1,1131 @@
+"""EXP-2026-025 card §5.3: the two-way noise check on the locked CAPACITY checkpoints, a separate package.
+
+After CAPACITY is committed, the four arms R1, J2, S2 and X2 are sampled again in eval mode, without any update, on
+K1 base 44 of P1 and N1 with a combined initial noise: channel 0 (the residual) from the standard draw of seed i and
+channels 1-4 (the classes) from the standard draw of seed j (``k1_joint_refine_model.initial_noise``, the function
+CAPACITY used), i, j in {11, 44}; the conditions, the lock outside F and the 50 DDIM steps are CAPACITY's.
+
+Order (the card's): the lock of CAPACITY (its decision committed, the four checkpoints, base 44 and the geometry
+verified by their SHA-256; the CAPACITY folder is only read); the two diagonal anchors (11, 11) and (44, 44) and one
+repeat of (11, 11) for every arm and case; the anchor check against CAPACITY's outputs (noise 11, base 44) and
+(noise 44, base 44): noise hash, base, checkpoint, labels and the largest differences of image, residual and class
+probabilities, within the config's tolerance (``crosscheck.anchor_tolerance``: a proposal, A7's technical rule, the
+researcher's decision); only when every anchor reproduces, the two off-diagonal combinations (11, 44) and (44, 11) in
+the order (image noise, mask noise); then the readings. 4 arms x 2 cases x 4 combinations + 8 repeats = 40 runs, keyed
+``arm|alias|b44|r<i>|m<j>|rep<k>`` (never CAPACITY's ``arm|alias|n<noise>|b<base>``), in this package's own folder,
+manifest and journal; nothing is added to CAPACITY's 96 keys or 78 rows.
+
+Readings (signed differences always 44 minus 11 of the variable that changes):
+
+- labels -> image (keep i, change j), for i = 11 and i = 44: the image MAE on F ∩ valid, per eligible P1 piece the
+  change of D (piece minus shell, the fixed reference voxels), of the piece and shell levels, the change of kappa on
+  both cases, and on the changed stream the mean |Δp(ID 3)| and the labels that change;
+- image -> labels (keep j, change i), for j = 11 and j = 44: the mean |Δp(ID 3)| on F ∩ valid, the voxels that change
+  label and ID 3 state, the changes on each real piece and on the 1 mm border of the reference ID 3, N1's ID 3, and on
+  the changed stream the image MAE;
+- on P1 the U/V reading of each pair (U = ID 3 only in the 44 output, V = only in the 11 output, delta = X_44 - X_11,
+  NA for an empty set, the expected direction U > 0 and V < 0 together);
+- every measure next to the same measure between the repeat and its anchor (``exceeds_repeat``).
+
+Mandatory negative controls: R1 returns B exactly (image and residual); S2 keeps the image when only the mask noise
+changes and the class probabilities when only the image noise changes (on a deterministic CPU fixture: equality; on
+the run's backend: within the repeat error of the same inputs; a failure is re-checked on the deterministic path). A
+failed control blocks the interpretation. Missing or wrong hashes, missing anchors or runs are reported, never filled
+with 0. A response in both directions shows sensitivity only, not pairing; the pairing conclusion is Q14 of CAPACITY,
+read only when it passes its own rule. Descriptive: one training run per arm, two TRAIN patches, voxels are not
+independent samples, no statistic is computed. No patient ID is printed or written.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import k1_021_run as K21
+from . import k1_025_run as K25
+from . import k1_joint_refine_geometry as KG
+from . import k1_joint_refine_metrics as KM
+from . import k1_joint_refine_run as KR
+from . import skeleton_test_run as R
+from .manifest import file_sha256, write_once_json
+
+VERSION = "k1-025-jca-crosscheck-v1"
+RUN_TAG = f"{K25.RUN_TAG}_crosscheck"
+LOCAL_ROOT = K25.LOCAL_ROOT
+INDEX = R.INDEX
+UNITS = ("lock", "check", "crosscheck", "decision")
+CODE = ("k1_025_crosscheck.py", "k1_025_run.py", "k1_025_model.py", "k1_joint_refine_model.py", "joint_pixel3d.py",
+        "k1_021_run.py", "k1_joint_refine_run.py", "k1_joint_refine_metrics.py", "k1_joint_refine_geometry.py",
+        "skeleton_test_run.py", "manifest.py", "drive_api.py")
+FIXED = ("config.json", "identity.json", "plan.json")
+ARRAYS = ("image", "residual", "mask_probs")
+RET = 3
+
+
+class CapacityReader:
+    """Read-only access to the CAPACITY run folder: a local copy first (``root``), else the Drive run (MD5 checked by
+    its ``fetch``); nothing is ever written to it."""
+
+    def __init__(self, root=None, drive=None):
+        self.root = None if root is None else Path(root)
+        self.drive = drive
+
+    def fetch(self, relative):
+        if self.root is not None and (self.root / relative).is_file():
+            return self.root / relative
+        if self.drive is not None:
+            return self.drive.fetch(relative)
+        raise FileNotFoundError(f"{Path(relative).as_posix()} is not in the CAPACITY folder")
+
+    def has(self, relative):
+        if self.root is not None and (self.root / relative).is_file():
+            return True
+        return bool(self.drive is not None and self.drive.has(relative))
+
+    def sync(self, paths=None):
+        raise PermissionError("the CAPACITY run folder is read only")
+
+
+@dataclass
+class CrossRun:
+    """The cross-check's state (the fields ``k1_021_run.publish_pending`` and the journal helpers read)."""
+
+    cfg: dict
+    run_tag: str
+    output: Path
+    drive: object
+    capacity: object
+    repo: Path
+    identity: dict
+    say: object = print
+    session: int = 1
+    completed: dict = field(default_factory=dict)
+    sync_pending: set = field(default_factory=set)
+    hardware: dict = field(default_factory=dict)
+    local: bool = False
+    blocked: str = None
+
+
+# ------------------------------------------------------------------------------------------------- plan ----
+
+def run_key(arm, alias, noise_r, noise_m, repeat, base=44):
+    """The key of one run: ``arm|alias|b<base>|r<noise_r>|m<noise_m>|rep<repeat>`` (card §5.3)."""
+    return f"{arm}|{alias}|b{int(base)}|r{int(noise_r)}|m{int(noise_m)}|rep{int(repeat)}"
+
+
+def parse_run_key(key):
+    """``(arm, alias, base, noise_r, noise_m, repeat)`` of a run key; a CAPACITY output key is refused."""
+    parts = str(key).split("|")
+    if len(parts) != 6 or not (parts[2].startswith("b") and parts[3].startswith("r") and parts[4].startswith("m")
+                               and parts[5].startswith("rep")):
+        raise ValueError(f"{key!r} is not a cross-check run key (arm|alias|b<base>|r<i>|m<j>|rep<k>)")
+    try:
+        base, noise_r, noise_m, repeat = int(parts[2][1:]), int(parts[3][1:]), int(parts[4][1:]), int(parts[5][3:])
+    except ValueError:
+        raise ValueError(f"{key!r} is not a cross-check run key") from None
+    return parts[0], parts[1], base, noise_r, noise_m, repeat
+
+
+def anchor_runs(x):
+    """``(noise_r, noise_m, repeat)`` of the anchors and the repeat, in run order."""
+    return [(a["noise_r"], a["noise_m"], 0) for a in x["anchors"]] + [(*x["repeat"], 1)]
+
+
+def off_diagonal_runs(x):
+    i, j = x["noise_seeds"]
+    return [(i, j, 0), (j, i, 0)]
+
+
+def planned_keys(cfg):
+    """Every unit of the package in order: the lock, the anchors with the repeat, the anchor check, the two
+    off-diagonal combinations, the decision (3 + 40 units)."""
+    x = cfg["crosscheck"]
+    base = x["base_seed"]
+    keys = [("lock", "capacity")]
+    keys += [("crosscheck", run_key(a, alias, i, j, k, base)) for a in x["arms"] for alias in x["aliases"]
+             for i, j, k in anchor_runs(x)]
+    keys += [("check", "anchors")]
+    keys += [("crosscheck", run_key(a, alias, i, j, k, base)) for a in x["arms"] for alias in x["aliases"]
+             for i, j, k in off_diagonal_runs(x)]
+    keys += [("decision", "crosscheck")]
+    runs = [k for kind, k in keys if kind == "crosscheck"]
+    if len(set(keys)) != len(keys) or len(runs) != int(x["runs"]):
+        raise ValueError(f"the cross-check plan has {len(runs)} runs, not the config's {x['runs']}")
+    return keys
+
+
+def plan(cfg, identity=None):
+    keys = planned_keys(cfg)
+    return {"run_tag": cfg["crosscheck"]["run_tag"], "version": VERSION, "capacity_run": cfg["run_tag"],
+            "planned": [f"{kind}|{key}" for kind, key in keys], "planned_units": len(keys),
+            "runs": sum(kind == "crosscheck" for kind, _ in keys), "arms": cfg["crosscheck"]["arms"],
+            "cases": cfg["crosscheck"]["aliases"], "base_seed": cfg["crosscheck"]["base_seed"],
+            "rules": [("the anchors and the repeat run first; the off-diagonal combinations only after every anchor "
+                       "reproduces CAPACITY's output within the tolerance; otherwise the package stops there"),
+                      "nothing here enters CAPACITY's keys, rows, decision or selection"],
+            "anchor_tolerance": cfg["crosscheck"]["anchor_tolerance"],
+            "fingerprint": None if identity is None else identity["identity_sha256"]}
+
+
+def combined_noise(noise_r, noise_m, shape):
+    """[1, 5, Z, Y, X]: channel 0 of the standard draw of ``noise_r``, channels 1-4 of the draw of ``noise_m``."""
+    import torch
+
+    from .k1_joint_refine_model import initial_noise
+
+    return torch.cat((initial_noise(noise_r, shape)[:, :1], initial_noise(noise_m, shape)[:, 1:]), dim=1)
+
+
+# --------------------------------------------------------------------------------------------- CAPACITY ----
+
+def _json(fetch, relative):
+    return json.loads(Path(fetch(relative)).read_text(encoding="utf-8"))
+
+
+def _npz(fetch, relative):
+    with np.load(fetch(relative)) as data:
+        return {key: data[key] for key in data.files}
+
+
+def capacity_snapshot(fetch):
+    """The CAPACITY run's config snapshot, identity and journal (read only)."""
+    cfg = K21.snapshot_config(_json(fetch, "config.json"))
+    K25._own(cfg)
+    return cfg, _json(fetch, "identity.json"), K21.read_index(fetch(INDEX))
+
+
+def verify_capacity(fetch, cfg_repo=None):
+    """``(record, problems)``: what the package locks from CAPACITY. Problems: the decision not committed, an arm's
+    checkpoint, base 44, the geometry or an anchor output missing, unreadable or with another SHA-256, the snapshot
+    config or the model code not this checkout's (``cfg_repo``: this checkout's config, None in a CPU rescoring).
+    Nothing missing is ever filled in: each one is a problem."""
+    problems = []
+    try:
+        cfg, identity, index = capacity_snapshot(fetch)
+    except (OSError, ValueError, KeyError) as error:
+        return None, [f"CAPACITY's config, identity or journal: {type(error).__name__}: {error}"]
+    x = cfg["crosscheck"]
+
+    def committed(kind, key):
+        return index.get((kind, str(key)), {}).get("status") in K21.COMMITTED
+
+    def checked(label, function):
+        """``function()``, or None with the problem named (a missing or unreadable file is never a pass)."""
+        try:
+            return function()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            problems.append(f"{label}: missing or unreadable ({type(error).__name__}: {str(error)[:120]})")
+            return None
+
+    if not committed("decision", "capacity"):
+        problems.append("CAPACITY's decision is not committed: the cross-check waits for it")
+    if identity.get("config_sha256") != R._json_sha(cfg):
+        problems.append("CAPACITY's identity names another config than its snapshot")
+    if cfg_repo is not None and R._json_sha(cfg_repo) != R._json_sha(cfg):
+        problems.append("CAPACITY ran another EXP-2026-025 config than this checkout's")
+    code = identity.get("code_sha256") or {}
+    for name, digest in K25.model_code_sha256().items():
+        if code.get(name) != digest:
+            problems.append(f"{name}: this checkout's model code differs from CAPACITY's")
+    record = {"run_tag": cfg["run_tag"], "identity_sha256": identity.get("identity_sha256"),
+              "config_sha256": identity.get("config_sha256"), "git_sha": identity.get("git_sha"),
+              "arms": {}, "bases": {}, "geometry": {}, "anchors": {}, "decision": None, "devices": None}
+    if committed("decision", "capacity"):
+        entry = index[("decision", "capacity")]
+        record["decision"] = checked("CAPACITY's decision", lambda: {
+            "path": entry["path"], "sha256": file_sha256(fetch(entry["path"])), "descriptive": entry.get("descriptive"),
+            "descriptive_sha256": file_sha256(fetch(entry["descriptive"])) if entry.get("descriptive") else None})
+    for arm in x["arms"]:
+        if not committed("train", arm):
+            problems.append(f"train {arm} is not committed")
+            continue
+        train = checked(f"train {arm}", lambda arm=arm: _json(fetch, index[("train", arm)]["path"]))
+        digest = None if train is None else checked(f"{arm}'s checkpoint",
+                                                    lambda train=train: file_sha256(fetch(train["checkpoint"])))
+        if digest is None:
+            continue
+        if digest != train["checkpoint_sha256"]:
+            problems.append(f"{arm}: the checkpoint differs from its recorded SHA-256")
+        record["arms"][arm] = {"checkpoint": train["checkpoint"], "checkpoint_sha256": train["checkpoint_sha256"],
+                               "start_sha256": train["start_sha256"], "draw_sha256": train["draw_sha256"],
+                               "final_sha256": train["final_sha256"], "device": train.get("device")}
+    if not committed("lock", "geometry"):
+        problems.append("CAPACITY has no geometry lock")
+        return record, problems
+    lock = checked("CAPACITY's geometry lock", lambda: _json(fetch, index[("lock", "geometry")]["path"]))
+    if lock is None:
+        return record, problems
+    base_seed = x["base_seed"]
+    for alias in x["aliases"]:
+        meta = (lock.get("cases") or {}).get(alias)
+        g = None if meta is None else checked(f"{alias}'s geometry", lambda meta=meta: _npz(fetch, meta["npz"]))
+        if g is None:
+            if meta is None:
+                problems.append(f"{alias}: not in CAPACITY's geometry lock")
+            continue
+        if KG.arrays_sha256(g) != meta["arrays_sha256"]:
+            problems.append(f"{alias}: the geometry differs from CAPACITY's lock")
+        record["geometry"][alias] = {"npz": meta["npz"], "record": meta["record"],
+                                     "arrays_sha256": meta["arrays_sha256"]}
+        key = KR.base_key(alias, base_seed)
+        if not committed("base", key):
+            problems.append(f"base {key} is not committed")
+            continue
+        unit = checked(f"base {key}", lambda key=key: _json(fetch, index[("base", key)]["path"]))
+        digest = None if unit is None else checked(f"base {key}'s file",
+                                                   lambda unit=unit: file_sha256(fetch(unit["file"])))
+        if digest is None:
+            continue
+        if digest != unit["file_sha256"]:
+            problems.append(f"base {key}: the file differs from its SHA-256")
+        record["bases"][alias] = {"file": unit["file"], "file_sha256": unit["file_sha256"],
+                                  "base_patch_sha256": unit["base_patch_sha256"]}
+        for anchor in x["anchors"]:
+            for arm in x["arms"]:
+                out_key = K21.output_key(arm, alias, anchor["capacity_noise"], anchor["capacity_base"])
+                if not committed("output", out_key):
+                    problems.append(f"the anchor output {out_key} is not committed")
+                    continue
+                path = index[("output", out_key)]["path"]
+                unit = checked(f"the anchor output {out_key}", lambda path=path: _json(fetch, path))
+                digest = None if unit is None else checked(
+                    f"the anchor output {out_key}'s file", lambda unit=unit: file_sha256(fetch(unit["file"])))
+                if digest is None:
+                    continue
+                if digest != unit["file_sha256"]:
+                    problems.append(f"the anchor output {out_key} differs from its SHA-256")
+                record["anchors"][out_key] = {"path": path, "file": unit["file"], "file_sha256": unit["file_sha256"],
+                                              "noise_sha256": unit["noise_sha256"],
+                                              "base_patch_sha256": unit["base_patch_sha256"],
+                                              "checkpoint_sha256": unit["checkpoint_sha256"]}
+    if committed("lock", "compute"):
+        flags = checked("CAPACITY's compute lock", lambda: _json(fetch, index[("lock", "compute")]["path"])["flags"])
+        record["devices"] = None if flags is None else {"compute_lock": flags.get("device")}
+    return record, problems
+
+
+def case_inputs(fetch, cfg, lock_record, alias):
+    """The arrays of one case on base 44, rebuilt from CAPACITY's locked files (hashes checked again)."""
+    from .k1_joint_refine_model import condition_stack, scaffold_onehot
+
+    meta, base_unit = lock_record["geometry"][alias], lock_record["bases"][alias]
+    g = _npz(fetch, meta["npz"])
+    if KG.arrays_sha256(g) != meta["arrays_sha256"]:
+        raise ValueError(f"{alias}: the geometry differs from the lock")
+    record = _json(fetch, meta["record"])
+    if file_sha256(fetch(base_unit["file"])) != base_unit["file_sha256"]:
+        raise ValueError(f"{alias}: base 44 differs from its SHA-256")
+    base = KR.patch_of_frame(_npz(fetch, base_unit["file"])["frame"].astype(np.float32), record["patch_start_zyx"],
+                             record["patch_shape_zyx"])
+    if KG.array_sha256(base) != base_unit["base_patch_sha256"]:
+        raise ValueError(f"{alias}: base 44 differs from its record")
+    return {"g": g, "record": record, "base": base, "shape": tuple(int(v) for v in record["patch_shape_zyx"]),
+            "condition": condition_stack(base, g["pre"], g["k"], g["alpha"]),
+            "scaffold_onehot": scaffold_onehot(g["scaffold"]),
+            "presence": float(cfg["refiner"]["presence"][alias])}
+
+
+def case_tensors(inputs, device):
+    import torch
+
+    return {"condition": torch.from_numpy(inputs["condition"])[None].to(device),
+            "presence": torch.tensor([[inputs["presence"]]], device=device),
+            "edit": torch.from_numpy(np.asarray(inputs["g"]["edit"], bool))[None].to(device),
+            "scaffold": torch.from_numpy(inputs["scaffold_onehot"])[None].to(device)}
+
+
+# ---------------------------------------------------------------------------------------------- the run ----
+
+def build_identity(cfg, capacity_record, repo, *, local=False):
+    import subprocess
+
+    repo = Path(repo)
+    git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=False)
+    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=False)
+    identity = {"experiment": K25.EXPERIMENT, "package": "crosscheck (card §5.3)", "version": VERSION,
+                "run_tag": cfg["crosscheck"]["run_tag"], "capacity_run_tag": cfg["run_tag"],
+                "capacity_identity_sha256": capacity_record["identity_sha256"],
+                "capacity_decision_sha256": (capacity_record["decision"] or {}).get("sha256"),
+                "config_sha256": R._json_sha(cfg), "crosscheck_sha256": R._json_sha(cfg["crosscheck"]),
+                "code_sha256": {f"rhuh_synthesis/{name}": KR.lf_sha256(repo / "rhuh_synthesis" / name)
+                                for name in CODE if (repo / "rhuh_synthesis" / name).is_file()},
+                "git_sha": git.stdout.strip() if git.returncode == 0 else None,
+                "git_dirty": bool(dirty.stdout.strip()) if dirty.returncode == 0 else None,
+                "mode": "local" if local else "drive"}
+    identity["identity_sha256"] = R._json_sha(identity)
+    return identity
+
+
+def new_state(*, cfg, output, drive, capacity, repo, resume=False, say=print, hardware=None, local=False):
+    """The package's state: a new folder refuses existing files; a resumed one must keep its identity. CAPACITY is
+    verified first (``verify_capacity``); a problem stops here, before any file of the package is written."""
+    output = Path(output).resolve()
+    record, problems = verify_capacity(capacity.fetch, cfg)
+    if problems:
+        raise K21.StopRun("CAPACITY is not ready for the cross-check: " + "; ".join(problems[:6]))
+    if not resume and output.exists() and any(output.iterdir()):
+        raise FileExistsError("the cross-check folder already has files: keep them, or resume this exact package")
+    output.mkdir(parents=True, exist_ok=True)
+    identity = build_identity(cfg, record, repo, local=local)
+    state = CrossRun(cfg=cfg, run_tag=cfg["crosscheck"]["run_tag"], output=output, drive=drive, capacity=capacity,
+                     repo=Path(repo), identity=identity, say=say, hardware=dict(hardware or {}), local=bool(local))
+    files = []
+    if resume:
+        stored = json.loads(R._local(state, "identity.json").read_text(encoding="utf-8"))
+        if stored != identity:
+            differ = sorted(k for k in set(stored) | set(identity) if stored.get(k) != identity.get(k))
+            raise ValueError(f"a resumed cross-check must keep its identity; it differs in {differ}")
+        R._local(state, INDEX)
+        state.completed = K21.read_index(output / INDEX, units=UNITS)
+        state.session = 1 + sum(1 for kind, _ in state.completed if kind == "session")
+    else:  # each with its SHA-256 sidecar, sent now: a runtime lost before the first full sync keeps them on Drive
+        for name, value in (("config.json", {"config": cfg, "capacity": record}), ("identity.json", identity),
+                            ("plan.json", plan(cfg, identity))):
+            path = write_once_json(output / name, value)[0]
+            files += [path, path.with_name(f"{path.name}.sha256")]
+    session = {"session": state.session, "resumed": bool(resume), "hardware": state.hardware,
+               "environment": KR.environment(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    relative = K21._unique(state, f"sessions/session_{state.session}.json")
+    files.append(R._write_json(state, relative, session))
+    R._done(state, "session", state.session, relative, "COMPLETE")
+    K21.publish(state, files)
+    say(f"Cross-check session {state.session} of {state.run_tag}" + (" (resumed)" if resume else "")
+        + (" - LOCAL mode, no Drive" if local else ""))
+    return state
+
+
+def prepare_local(*, repo_root, capacity_root, output_root, resume=False, say=print):
+    """The declared local mode: a downloaded CAPACITY folder (read only) and a local package folder (no Drive)."""
+    repo = Path(repo_root).resolve()
+    cfg = K25.load_config(repo)
+    output = Path(output_root).resolve() / cfg["crosscheck"]["run_tag"]
+    import torch
+
+    hardware = {"device": "cuda" if torch.cuda.is_available() else "cpu"}
+    return new_state(cfg=cfg, output=output, drive=K21.LocalStore(output), capacity=CapacityReader(capacity_root),
+                     repo=repo, resume=resume, say=say, hardware=hardware, local=True)
+
+
+def prepare(*, api, repo_root, resume=False, local_root=LOCAL_ROOT, capacity_local=None, say=print):
+    """Colab: CAPACITY's run folder read only (a local copy of this runtime first, else Drive), then the package's
+    own Drive folder ``EXP-2026-025/EXP-2026-025_jca_capacity_r1_crosscheck`` (a real Drive write first)."""
+    from .drive_api import DriveInventory, DriveRun
+
+    repo = Path(repo_root).resolve()
+    cfg = K25.load_config(repo)
+    hardware = K21.check_gpu(cfg, say)
+    local_root = Path(local_root).resolve()
+    inventory = DriveInventory(api)
+    base, expect = tuple(cfg["output"]["drive_base"]), tuple(cfg["output"]["expect_in_base"])
+    say("CAPACITY (read only)")
+    capacity_drive = DriveRun.open(api, base, (*cfg["output"]["drive_run"], cfg["run_tag"]),
+                                   local_root / "_capacity_read_only", expect_in_base=expect, inventory=inventory)
+    capacity = CapacityReader(capacity_local, capacity_drive)
+    tag = cfg["crosscheck"]["run_tag"]
+    drive = DriveRun.open(api, base, tuple(cfg["crosscheck"]["drive_run"]), local_root / tag, expect_in_base=expect,
+                          create=not resume, inventory=inventory, last=(INDEX,))
+    drive.preflight()
+    return new_state(cfg=cfg, output=local_root / tag, drive=drive, capacity=capacity, repo=repo, resume=resume,
+                     say=say, hardware=hardware)
+
+
+def _lock(state):
+    """CAPACITY verified again and 020's compute flags set, every session; the ``lock|capacity`` unit (its references
+    and the first session's flags) once. A later session whose flags or device differ records it (like CAPACITY's
+    ``lock_compute``); a locked reference that changed stops the run."""
+    record, problems = verify_capacity(state.capacity.fetch, state.cfg)
+    if problems:
+        raise K21.StopRun("CAPACITY changed or is incomplete: " + "; ".join(problems[:6]))
+    flags = K21.set_compute_flags(state.cfg)
+    if not R._complete(state, "lock", "capacity"):
+        relative = K21._unique(state, "checks/capacity_lock.json")
+        path = R._write_json(state, relative, {**record, "flags": flags,
+                                               "same_device_as_capacity": flags["device"] == (
+                                                   record["devices"] or {}).get("compute_lock")})
+        R._done(state, "lock", "capacity", relative, "LOCKED", sha256=file_sha256(path))
+        K21.publish(state, [path])
+    lock = K21._entry_json(state, "lock", "capacity")
+    if {k: v for k, v in lock.items() if k not in ("flags", "same_device_as_capacity")} != K21._plain(record):
+        raise K21.StopRun("CAPACITY's references differ from this package's lock")
+    if lock["flags"] != flags and not R._complete(state, "check", f"compute_session{state.session}"):
+        relative = K21._unique(state, f"checks/compute_session{state.session}.json")
+        path = R._write_json(state, relative, {"flags": flags, "differs_from_lock": True})
+        R._done(state, "check", f"compute_session{state.session}", relative, "COMPLETE", differs=True)
+        K21.publish(state, [path])
+        state.say("  compute flags or device differ from the package's first session (recorded)")
+    return lock
+
+
+def sample_run(state, model, inputs, tensors, alphas, arm, alias, noise_r, noise_m, repeat, checkpoint_sha256):
+    """One run, validated, staged, read back and committed (npz + JSON record), like CAPACITY's outputs (no trace, no
+    NIfTI)."""
+    from .k1_joint_refine_model import compose, initial_noise, refine_sample
+
+    cfg, x = state.cfg, state.cfg["crosscheck"]
+    key = run_key(arm, alias, noise_r, noise_m, repeat, x["base_seed"])
+    R._done(state, "crosscheck", key, None, "STARTED")
+    started = time.perf_counter()
+    noise = combined_noise(noise_r, noise_m, inputs["shape"])
+    out = refine_sample(model, tensors["condition"], tensors["presence"], tensors["edit"], tensors["scaffold"],
+                        alphas=alphas, steps=cfg["refiner"]["sample_steps"], arm=K25.spec_of(cfg, arm)["mode"],
+                        initial_noise=noise.to(tensors["edit"].device))
+    residual = out["residual"][0, 0].float().cpu().numpy()
+    probabilities = out["mask_probs"][0].float().cpu().numpy()
+    refiner_labels = out["labels"][0].cpu().numpy().astype(np.uint8)
+    g = inputs["g"]
+    image, labels = compose(inputs["base"], residual, g["alpha"], g["edit"], g["scaffold"], refiner_labels)
+    arrays = {"residual": residual, "mask_probs": probabilities, "refiner_labels": refiner_labels, "image": image,
+              "labels": labels, "affine": np.asarray(g["affine"], np.float64),
+              "alpha": np.asarray(g["alpha"], np.float32), "edit": np.asarray(g["edit"], bool)}
+    K21.validate_output_arrays(arrays, inputs["shape"], traced=False, trace_steps=[])
+    stem = K21._free_stem(state, f"runs/{arm}/{alias}_b{x['base_seed']}_r{noise_r}_m{noise_m}_rep{repeat}"
+                                 f"_session{state.session}", (".npz", ".npz.partial", ".json"))
+    final = state.output / f"{stem}.npz"
+    staging = final.with_name(final.name + ".partial")
+    final.parent.mkdir(parents=True, exist_ok=True)
+    with open(staging, "wb") as stream:
+        np.savez_compressed(stream, **arrays)
+    with np.load(staging) as data:
+        reread = {name: data[name] for name in data.files}
+    K21.validate_output_arrays(reread, inputs["shape"], traced=False, trace_steps=[])
+    if not all(np.array_equal(reread[name], arrays[name]) for name in arrays):
+        raise ValueError(f"{key}: the staged file differs from the arrays")
+    os.replace(staging, final)
+    unit = {"key": key, "arm": arm, "alias": alias, "base_seed": int(x["base_seed"]), "noise_r": int(noise_r),
+            "noise_m": int(noise_m), "repeat": int(repeat), "status": "COMPLETE", "verification": "LOCAL_VERIFIED",
+            "seconds": time.perf_counter() - started, "file": f"{stem}.npz", "file_sha256": file_sha256(final),
+            "checkpoint_sha256": checkpoint_sha256, "base_patch_sha256": KG.array_sha256(inputs["base"]),
+            "noise_sha256": R._tensor_sha(noise), "noise_r_sha256": R._tensor_sha(initial_noise(noise_r, inputs["shape"])),
+            "noise_m_sha256": R._tensor_sha(initial_noise(noise_m, inputs["shape"])),
+            "steps_checked_finite": out["steps_checked"], "arrays": K21.array_summary(reread),
+            "label_provenance": "synthetic: refiner prediction inside F, the oracle scaffold outside",
+            "session": state.session}
+    relative = f"{stem}.json"
+    path = R._write_json(state, relative, unit)
+    R._done(state, "crosscheck", key, relative, "COMPLETE")
+    K21.publish(state, [final, path])
+    return unit
+
+
+def _sample_all(state, runs, lock, device):
+    """Sample ``runs`` ((noise_r, noise_m, repeat) per arm and case) that are not committed yet."""
+    import torch
+
+    from .joint_pixel3d import cosine_schedule
+
+    cfg, x = state.cfg, state.cfg["crosscheck"]
+    alphas = cosine_schedule(cfg["refiner"]["timesteps"]).to(device)
+    inputs = {alias: case_inputs(state.capacity.fetch, cfg, lock, alias) for alias in x["aliases"]}
+    for arm in x["arms"]:
+        pending = [(alias, run) for alias in x["aliases"] for run in runs
+                   if not R._complete(state, "crosscheck", run_key(arm, alias, *run, x["base_seed"]))]
+        if not pending:
+            continue
+        reference = lock["arms"][arm]
+        path = state.capacity.fetch(reference["checkpoint"])
+        if file_sha256(path) != reference["checkpoint_sha256"]:
+            raise K21.StopRun(f"{arm}: the checkpoint differs from CAPACITY's lock")
+        model, meta = K25.load_checkpoint(path, cfg=cfg, variant=arm, device=device,
+                                          identity=lock["identity_sha256"])
+        if meta["arm"] != arm or meta["identity"] != lock["identity_sha256"]:
+            raise K21.StopRun(f"{arm}: the checkpoint is not CAPACITY's {arm}")
+        for alias, run in pending:
+            key = run_key(arm, alias, *run, x["base_seed"])
+            try:
+                sample_run(state, model, inputs[alias], case_tensors(inputs[alias], device), alphas, arm, alias,
+                           *run, reference["checkpoint_sha256"])
+            except Exception as error:
+                K21._mark_failed(state, "crosscheck", key, None, KR.redact(f"{type(error).__name__}: {error}")[:300])
+                raise
+        del model
+        if device == "cuda":
+            torch.cuda.empty_cache()
+
+
+def run(state, *, device=None):
+    """The package in the card's order; resumable (committed units are kept). Returns the stored reading."""
+    x = state.cfg["crosscheck"]
+    device = device or KR._device()
+    if R._complete(state, "decision", "crosscheck"):
+        state.say("The cross-check reading is committed; a later session does not score again (CPU: rescore)")
+        return K21._entry_json(state, "decision", "crosscheck")
+    lock = _lock(state)
+    _sample_all(state, anchor_runs(x), lock, device)
+    if not R._complete(state, "check", "anchors"):
+        check = anchor_check(state.output, fetch=lambda relative: R._local(state, relative),
+                             capacity_fetch=state.capacity.fetch)
+        relative = K21._unique(state, f"checks/anchors_session{state.session}.json")
+        path = R._write_json(state, relative, check)
+        R._done(state, "check", "anchors", relative, "COMPLETE", outcome=check["status"])
+        K21.publish(state, [path])
+        state.say(f"Anchors: {check['status']} (largest differences {check['largest']})")
+    check = K21._entry_json(state, "check", "anchors")
+    if check["status"] == "REPRODUCED":
+        _sample_all(state, off_diagonal_runs(x), lock, device)
+    else:
+        state.say("The anchors do not reproduce CAPACITY: the off-diagonal combinations are not run")
+    result = score(state.output, fetch=lambda relative: R._local(state, relative), capacity_fetch=state.capacity.fetch)
+    relative = K21._unique(state, f"crosscheck_session{state.session}.json")
+    path = R._write_json(state, relative, result)
+    R._done(state, "decision", "crosscheck", relative, "COMPLETE", outcome=result["status"])
+    K21.publish(state, [path])
+    state.say(f"Cross-check: {result['status']}; interpretation {result['interpretation']['status']}")
+    return result
+
+
+def run_phase(state, **options):
+    """Notebook helper: ``run`` with its failure recorded (traceback, phase line) instead of lost. A failure blocks
+    this session (a resumed session retries, like the runner's phases)."""
+    if state.blocked:
+        state.say(f"CROSSCHECK: not run, the package is BLOCKED in this session ({state.blocked})")
+        return None
+    began = time.perf_counter()
+    try:
+        return run(state, **options)
+    except Exception as error:  # noqa: BLE001 - recorded with its traceback, then the cell stops
+        trace = K21._failure(state, "CROSSCHECK", error)
+        trace.write_text(KR.redact(trace.read_text(encoding="utf-8")), encoding="utf-8")
+        message = KR.redact(f"{type(error).__name__}: {error}")
+        state.blocked = f"CROSSCHECK failed: {message[:300]}"
+        relative = K21._unique(state, f"phases/CROSSCHECK_session{state.session}.json")
+        path = R._write_json(state, relative, {"phase": "CROSSCHECK", "status": "FAILED", "error": message[:600],
+                                               "traceback": R._rel(state, trace),
+                                               "seconds": time.perf_counter() - began})
+        R._done(state, "phase", "CROSSCHECK", relative, "FAILED", error=message[:300])
+        K21.publish(state, [trace, path])
+        state.say(f"CROSSCHECK: FAILED ({message[:200]}); traceback {R._rel(state, trace)}")
+        return None
+
+
+publish_pending = K21.publish_pending
+
+
+# --------------------------------------------------------------------------------------------- readings ----
+
+def _f64(a):
+    return np.asarray(a, np.float64)
+
+
+def _max_abs(a, b, region=None):
+    """The largest |a - b| (float64), on ``region`` (same grid) when given; None on an empty region (NA, never 0)."""
+    d = np.abs(_f64(a) - _f64(b))
+    if region is not None:
+        d = d[np.asarray(region, bool)]
+    return float(d.max()) if d.size else None
+
+
+def _mean_abs(a, b, region):
+    region = np.asarray(region, bool)
+    return float(np.abs(_f64(a) - _f64(b))[region].mean()) if region.any() else None
+
+
+def _diff(a, b):
+    return None if a is None or b is None else a - b
+
+
+def _run_arrays(fetch, index, key):
+    """``(unit, arrays, problem)`` of a committed run: its record and arrays, or the problem (a missing, unreadable
+    or changed file); ``(None, None, None)`` when the run is not committed."""
+    entry = index.get(("crosscheck", key))
+    if entry is None or entry.get("status") != "COMPLETE":
+        return None, None, None
+    try:
+        unit = _json(fetch, entry["path"])
+        path = fetch(unit["file"])
+        if file_sha256(path) != unit["file_sha256"]:
+            return None, None, f"{key}: the file differs from its SHA-256"
+        with np.load(path) as data:
+            arrays = {name: data[name] for name in data.files}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return None, None, f"{key}: the record or its file is missing or unreadable ({type(error).__name__})"
+    return unit, arrays, None
+
+
+def load_runs(root, fetch, capacity_fetch):
+    """``(cfg, lock, cases, runs, problems)`` of a package folder from its saved files: the lock, each case's
+    geometry and base 44 (from CAPACITY, hashes checked), and every committed run checked (file SHA-256, schema,
+    noise hash, base, checkpoint, image rebuilt from residual + base within 1e-6, labels outside F the scaffold)."""
+    snapshot = _json(fetch, "config.json")
+    cfg = snapshot["config"]
+    K25._own(cfg)
+    x = cfg["crosscheck"]
+    index = K21.read_index(fetch(INDEX), units=UNITS)
+    problems = []
+    entry = index.get(("lock", "capacity"))
+    if entry is None or entry.get("status") != "LOCKED":
+        return cfg, None, {}, {}, ["the package has no CAPACITY lock"]
+    lock = _json(fetch, entry["path"])
+    cases, runs = {}, {}
+    for alias in x["aliases"]:
+        try:
+            cases[alias] = case_inputs(capacity_fetch, cfg, lock, alias)
+        except (OSError, ValueError, KeyError) as error:
+            problems.append(f"{alias}: CAPACITY's inputs ({type(error).__name__}: {error})")
+    for kind, key in planned_keys(cfg):
+        if kind != "crosscheck":
+            continue
+        arm, alias, _, noise_r, noise_m, _ = parse_run_key(key)
+        unit, arrays, problem = _run_arrays(fetch, index, key)
+        if problem is not None:
+            problems.append(problem)
+            continue
+        if unit is None:
+            continue
+        case = cases.get(alias)
+        if case is None:
+            continue
+        try:
+            K21.validate_output_arrays(arrays, case["shape"], traced=False, trace_steps=[])
+        except ValueError as error:
+            problems.append(f"{key}: the saved arrays fail the output checks ({error})")
+            continue
+        noise_sha = R._tensor_sha(combined_noise(noise_r, noise_m, case["shape"]))
+        if unit["noise_sha256"] != noise_sha:
+            problems.append(f"{key}: the noise is not the combination (r {noise_r}, m {noise_m})")
+        if unit["base_patch_sha256"] != KG.array_sha256(case["base"]):
+            problems.append(f"{key}: sampled on another base")
+        if unit["checkpoint_sha256"] != (lock["arms"].get(arm) or {}).get("checkpoint_sha256"):
+            problems.append(f"{key}: sampled from another checkpoint than CAPACITY's {arm}")
+        base, g = case["base"], case["g"]
+        expected = np.where(arrays["edit"], base + arrays["alpha"] * arrays["residual"], base).astype(np.float32)
+        if (float(np.abs(_f64(expected) - arrays["image"]).max()) > 1e-6
+                or not np.array_equal(arrays["labels"][~arrays["edit"]], g["scaffold"][~arrays["edit"]])
+                or not np.array_equal(arrays["edit"], g["edit"])):
+            problems.append(f"{key}: the image or labels do not rebuild from residual + base and the scaffold")
+        runs[key] = arrays
+    return cfg, lock, cases, runs, problems
+
+
+def anchor_check(root, *, fetch=None, capacity_fetch):
+    """The anchors against CAPACITY's outputs and the repeat against its anchor (from the saved files only).
+    REPRODUCED needs every anchor present with the same noise hash, base and checkpoint as the CAPACITY output, the
+    labels identical (when the tolerance asks it) and the largest differences of image, residual and class
+    probabilities within the tolerance; otherwise NOT_REPRODUCED with every reason (a missing anchor is a reason)."""
+    root = Path(root)
+    fetch = fetch or (lambda relative: root / relative)
+    cfg, lock, _, runs, problems = load_runs(root, fetch, capacity_fetch)
+    x = cfg["crosscheck"]
+    tol = x["anchor_tolerance"]
+    rows, reasons, repeat = [], list(problems), {}
+    index = K21.read_index(fetch(INDEX), units=UNITS)
+    largest = {name: None for name in ARRAYS}  # None until an anchor is compared (a missing anchor is never a 0)
+    for arm in x["arms"]:
+        for alias in x["aliases"]:
+            for anchor in x["anchors"]:
+                key = run_key(arm, alias, anchor["noise_r"], anchor["noise_m"], 0, x["base_seed"])
+                out_key = K21.output_key(arm, alias, anchor["capacity_noise"], anchor["capacity_base"])
+                ref = (lock or {}).get("anchors", {}).get(out_key)
+                if key not in runs or ref is None:
+                    reasons.append(f"{key}: the run or CAPACITY's {out_key} is missing")
+                    rows.append({"key": key, "capacity": out_key, "status": "MISSING"})
+                    continue
+                unit = _json(fetch, index[("crosscheck", key)]["path"])
+                try:
+                    theirs = _npz(capacity_fetch, ref["file"])
+                    if file_sha256(capacity_fetch(ref["file"])) != ref["file_sha256"]:
+                        reasons.append(f"{out_key}: CAPACITY's file differs from its SHA-256")
+                except (OSError, ValueError) as error:
+                    reasons.append(f"{out_key}: CAPACITY's output is missing or unreadable ({type(error).__name__})")
+                    rows.append({"key": key, "capacity": out_key, "status": "MISSING"})
+                    continue
+                same = {"noise": unit["noise_sha256"] == ref["noise_sha256"],
+                        "base": unit["base_patch_sha256"] == ref["base_patch_sha256"],
+                        "checkpoint": unit["checkpoint_sha256"] == ref["checkpoint_sha256"]}
+                ours = runs[key]
+                differences = {name: _max_abs(ours[name], theirs[name]) for name in ARRAYS}
+                labels = {name: int((ours[name] != theirs[name]).sum()) for name in ("labels", "refiner_labels")}
+                for name in ARRAYS:
+                    largest[name] = differences[name] if largest[name] is None else max(largest[name],
+                                                                                        differences[name])
+                ok = (all(same.values()) and all(v <= float(tol["max_abs_difference"]) for v in differences.values())
+                      and (not tol["labels_identical"] or not any(labels.values())))
+                if not ok:
+                    reasons.append(f"{key}: not reproduced (hashes {same}, largest {differences}, labels {labels})")
+                rows.append({"key": key, "capacity": out_key, "status": "REPRODUCED" if ok else "NOT_REPRODUCED",
+                             "same": same, "max_abs_difference": differences, "labels_differing": labels})
+            i, j = x["repeat"]
+            first, again = run_key(arm, alias, i, j, 0, x["base_seed"]), run_key(arm, alias, i, j, 1, x["base_seed"])
+            if first in runs and again in runs:
+                repeat[f"{arm}|{alias}"] = {
+                    "max_abs_difference": {name: _max_abs(runs[again][name], runs[first][name]) for name in ARRAYS},
+                    "labels_differing": int((runs[again]["labels"] != runs[first]["labels"]).sum())}
+            else:
+                reasons.append(f"{again}: the repeat or its anchor is missing")
+                repeat[f"{arm}|{alias}"] = None
+    return {"status": "NOT_REPRODUCED" if reasons else "REPRODUCED", "reasons": reasons, "rows": rows,
+            "repeat": repeat, "largest": largest, "tolerance": tol,
+            "rule": ("every anchor: the same noise hash, base and checkpoint as CAPACITY's output, labels identical "
+                     "and the largest differences within the tolerance (the config's; a proposal until the "
+                     "researcher decides); the repeat is recorded as the backend's error, not judged")}
+
+
+def _cavity_kappa(image, case):
+    reading = KM.cavity_reading(image, case["g"]["cavity"], case["g"]["rim"], case["record"]["level"])
+    return reading["kappa"]
+
+
+def _pieces(image, case):
+    """Per eligible reference piece: the piece level, the shell level and D = piece - shell (fixed reference voxels)."""
+    out = {}
+    g, record = case["g"], case["record"]
+    for meta, mask, shell in zip(record["components"], list(g["components"]), list(g["shells"])):
+        mask, shell = np.asarray(mask, bool), np.asarray(shell, bool)
+        if not meta["eligible"] or not mask.any() or not shell.any():
+            continue
+        piece, rim = float(_f64(image)[mask].mean()), float(_f64(image)[shell].mean())
+        out[str(meta["component"])] = {"piece": piece, "shell": rim, "D": piece - rim}
+    return out
+
+
+def _border(case, spacing_mm):
+    """The voxels of valid at 0 < d <= ``spacing_mm`` mm from the reference ID 3 (real ZYX spacing); None when the
+    case has no reference ID 3. The bound carries ``KG.EPS`` as A6.5's ``k1_021_a65.band_masks`` does, so at 1 mm it
+    is that helper's first band exactly (a face neighbour at 1 mm spacing is in it)."""
+    from scipy import ndimage
+
+    g, record = case["g"], case["record"]
+    valid = np.asarray(g["valid"], bool)
+    truth = (np.asarray(g["label"]) == RET) & valid
+    if not truth.any():
+        return None
+    distance = ndimage.distance_transform_edt(~truth, sampling=record["spacing_zyx_mm"])
+    return (distance > 0) & (distance <= float(spacing_mm) + KG.EPS) & valid
+
+
+def uv_reading(a, b, region):
+    """U = ID 3 only in a, V = ID 3 only in b (on ``region``), delta = X_a - X_b: |U|, |V|, the means (None for an
+    empty set) and U minus V; the expected direction is U > 0 and V < 0 together."""
+    m_a, m_b = (a["labels"] == RET) & region, (b["labels"] == RET) & region
+    u, v = m_a & ~m_b, m_b & ~m_a
+    delta = _f64(a["image"]) - _f64(b["image"])
+    mean_u = float(delta[u].mean()) if u.any() else None
+    mean_v = float(delta[v].mean()) if v.any() else None
+    expected = None if mean_u is None or mean_v is None else bool(mean_u > 0 and mean_v < 0)
+    return {"U_voxels": int(u.sum()), "V_voxels": int(v.sum()), "mean_U_delta": mean_u, "mean_V_delta": mean_v,
+            "difference_U_minus_V": _diff(mean_u, mean_v), "expected_direction": expected,
+            "na_reason": None if expected is not None else "an empty U or V (NA, never 0)"}
+
+
+def pair_reading(a, b, case, *, border_mm):
+    """Every measure of one pair a (the 44 level of the changed variable) and b (its 11 level); signed values are a
+    minus b. Both directions' measures are computed; the caller names which stream changed."""
+    g = case["g"]
+    valid, edit = np.asarray(g["valid"], bool), np.asarray(g["edit"], bool)
+    region = edit & valid
+    p_a, p_b = _f64(a["mask_probs"][RET]), _f64(b["mask_probs"][RET])
+    id3_a, id3_b = (a["labels"] == RET) & valid, (b["labels"] == RET) & valid
+    flips = id3_a ^ id3_b
+    k_a, k_b = _cavity_kappa(a["image"], case), _cavity_kappa(b["image"], case)
+    out = {"image_mae_in_F": _mean_abs(a["image"], b["image"], region),
+           "image_max_abs_in_F": _max_abs(a["image"], b["image"], region),
+           "residual_max_abs": _max_abs(a["residual"], b["residual"]),
+           "image_max_abs_outside_F": _max_abs(a["image"], b["image"], ~edit),
+           "labels_equal_outside_F": bool(np.array_equal(a["labels"][~edit], b["labels"][~edit])),
+           "kappa": {"a": k_a, "b": k_b, "change": _diff(k_a, k_b)},
+           "mean_abs_delta_p_id3_in_F": float(np.abs(p_a - p_b)[region].mean()) if region.any() else None,
+           "probs_max_abs": _max_abs(a["mask_probs"], b["mask_probs"]),
+           "labels_changed_in_F": int(((a["labels"] != b["labels"]) & region).sum()),
+           "id3_state_changes": int(flips.sum()),
+           "id3_voxels": {"a": int(id3_a.sum()), "b": int(id3_b.sum()), "change": int(id3_a.sum()) - int(id3_b.sum())}}
+    if np.asarray(g["components"]).shape[0]:
+        pieces_a, pieces_b = _pieces(a["image"], case), _pieces(b["image"], case)
+        out["pieces_image"] = {c: {"D": {"a": pieces_a[c]["D"], "b": pieces_b[c]["D"],
+                                         "change": pieces_a[c]["D"] - pieces_b[c]["D"]},
+                                   "piece_level_change": pieces_a[c]["piece"] - pieces_b[c]["piece"],
+                                   "shell_level_change": pieces_a[c]["shell"] - pieces_b[c]["shell"]}
+                               for c in sorted(pieces_a) if c in pieces_b}
+        labels = {}
+        for meta, mask in zip(case["record"]["components"], list(g["components"])):
+            mask = np.asarray(mask, bool) & valid
+            labels[str(meta["component"])] = {
+                "eligible": bool(meta["eligible"]), "voxels": int(mask.sum()),
+                "id3_state_changes": int((flips & mask).sum()),
+                "mean_abs_delta_p_id3": float(np.abs(p_a - p_b)[mask].mean()) if mask.any() else None,
+                "id3_voxels": {"a": int((id3_a & mask).sum()), "b": int((id3_b & mask).sum())}}
+        out["pieces_labels"] = labels
+        truth = (np.asarray(g["label"]) == RET) & valid
+        out["reference_id3"] = {"id3_state_changes": int((flips & truth).sum()),
+                                "mean_abs_delta_p_id3": float(np.abs(p_a - p_b)[truth].mean()) if truth.any() else None}
+        out["uv"] = uv_reading(a, b, region)
+    border = _border(case, border_mm)
+    out["border_1mm"] = None if border is None else {
+        "voxels": int(border.sum()), "id3_state_changes": int((flips & border).sum()),
+        "mean_abs_delta_p_id3": float(np.abs(p_a - p_b)[border].mean()) if border.any() else None}
+    return out
+
+
+REPEAT_MEASURES = ("image_mae_in_F", "image_max_abs_in_F", "residual_max_abs", "mean_abs_delta_p_id3_in_F",
+                   "probs_max_abs", "labels_changed_in_F", "id3_state_changes")
+
+
+def _exceeds(reading, repeat):
+    """Per repeat measure: is the pair's value above the same measure between the repeat and its anchor? None when
+    either is missing."""
+    if repeat is None:
+        return {name: None for name in REPEAT_MEASURES}
+    return {name: None if reading.get(name) is None or repeat.get(name) is None else bool(
+        reading[name] > repeat[name]) for name in REPEAT_MEASURES}
+
+
+def readings(cfg, cases, runs):
+    """§5.3 per arm and case: labels -> image (keep i, change j) and image -> labels (keep j, change i), each at both
+    levels of the kept variable, with the repeat's error next to every measure."""
+    x = cfg["crosscheck"]
+    lo, hi = x["noise_seeds"]
+    base, border_mm = x["base_seed"], x["border_mm"]
+    out = {}
+    for arm in x["arms"]:
+        for alias in x["aliases"]:
+            case = cases.get(alias)
+            keys = {(i, j, k): run_key(arm, alias, i, j, k, base) for i in (lo, hi) for j in (lo, hi) for k in (0, 1)}
+            first, again = runs.get(keys[(*x["repeat"], 0)]), runs.get(keys[(*x["repeat"], 1)])
+            repeat = None
+            if case is not None and first is not None and again is not None:
+                repeat = pair_reading(again, first, case, border_mm=border_mm)
+
+            def entry(high, low, repeat=repeat, case=case, keys=keys):
+                """The pair (the 44 level, the 11 level of the changed noise), or MISSING_RUN (never zeros)."""
+                a, b = runs.get(keys[high]), runs.get(keys[low])
+                if case is None or a is None or b is None:
+                    return {"status": "MISSING_RUN", "pair": [keys[high], keys[low]]}
+                reading = pair_reading(a, b, case, border_mm=border_mm)
+                return {"status": "OK", "pair": [keys[high], keys[low]], **reading,
+                        "exceeds_repeat": _exceeds(reading, repeat)}
+
+            out[f"{arm}|{alias}"] = {
+                "labels_to_image": {f"i{kept}": entry((kept, hi, 0), (kept, lo, 0)) for kept in (lo, hi)},
+                "image_to_labels": {f"j{kept}": entry((hi, kept, 0), (lo, kept, 0)) for kept in (lo, hi)},
+                "repeat": repeat}
+    return out
+
+
+S2_STREAMS = (("labels", ("image", "residual")), ("image", ("mask_probs",)))  # changed noise -> arrays that must stay
+
+
+def controls(cfg, cases, runs):
+    """The mandatory negative controls. R1: every run's image equals base 44 and its residual is 0, exactly. S2: with
+    one noise kept, the image and the residual do not move with the mask noise and the class probabilities do not move
+    with the image noise, within the S2 repeat error of the same inputs and arrays (0 on a deterministic path: exact
+    equality). A missing run is NOT_EVALUATED, never a pass."""
+    x = cfg["crosscheck"]
+    lo, hi = x["noise_seeds"]
+    base = x["base_seed"]
+    r1 = {"status": "PASS", "failures": [], "runs": 0}
+    for key, arrays in sorted(runs.items()):
+        arm, alias = parse_run_key(key)[:2]
+        if arm != "R1" or alias not in cases:
+            continue
+        r1["runs"] += 1
+        if not np.array_equal(arrays["image"], cases[alias]["base"]) or np.any(arrays["residual"] != 0):
+            r1["failures"].append(key)
+    expected_r1 = len(x["aliases"]) * (len(x["noise_seeds"]) ** 2 + 1) if "R1" in x["arms"] else 0
+    if r1["failures"]:
+        r1["status"] = "FAIL"
+    elif r1["runs"] != expected_r1:
+        r1.update(status="NOT_EVALUATED", reason=f"{r1['runs']} of {expected_r1} R1 runs")
+    if "S2" not in x["arms"]:
+        return {"R1": r1, "S2": {"status": "NOT_APPLICABLE"}}
+    rows = []
+    for alias in x["aliases"]:
+        def get(i, j, k=0, alias=alias):
+            return runs.get(run_key("S2", alias, i, j, k, base))
+
+        first, again = get(*x["repeat"]), get(*x["repeat"], 1)
+        for changed, names in S2_STREAMS:
+            for kept in (lo, hi):
+                pair = (get(kept, hi), get(kept, lo)) if changed == "labels" else (get(hi, kept), get(lo, kept))
+                for name in names:
+                    row = {"alias": alias, "changed_noise": "mask (j)" if changed == "labels" else "image (i)",
+                           "kept": f"{'i' if changed == 'labels' else 'j'}={kept}", "array": name}
+                    if None in pair or first is None or again is None:
+                        rows.append({**row, "status": "NOT_EVALUATED", "reason": "a run or the repeat is missing"})
+                        continue
+                    change, error = _max_abs(pair[0][name], pair[1][name]), _max_abs(again[name], first[name])
+                    rows.append({**row, "max_abs_change": change, "repeat_error": error, "exact": change == 0.0,
+                                 "status": "PASS" if change <= error else "FAIL"})
+    statuses = {row["status"] for row in rows}
+    s2 = {"status": "FAIL" if "FAIL" in statuses else "NOT_EVALUATED" if "NOT_EVALUATED" in statuses else "PASS",
+          "rows": rows,
+          "failures": [f"{r['alias']}: {r['array']} moved by {r['max_abs_change']:.3g} with the {r['changed_noise']} "
+                       f"noise changed ({r['kept']}) > repeat error {r['repeat_error']:.3g}"
+                       for r in rows if r["status"] == "FAIL"],
+          "rule": ("card §5.3: S2 keeps the image (and residual) when only the mask noise changes and the class "
+                   "probabilities when only the image noise changes; within the repeat error of the same inputs on "
+                   "the run's backend (exact on a deterministic CPU fixture); a failure blocks the interpretation "
+                   "until its cause is found (re-check on the deterministic path)")}
+    return {"R1": r1, "S2": s2}
+
+
+def capacity_reading(lock, capacity_fetch):
+    """CAPACITY's own conclusions as stored: the decision, the §5.4 row and Q14 of J2, S2 and X2 (the pairing
+    evidence counts only where Q14 passes its own rule: status OK and the ID 3 check discriminates)."""
+    decision_ref = (lock or {}).get("decision") or {}
+    if not decision_ref.get("path"):
+        return {"status": "MISSING", "reason": "no CAPACITY decision in the lock"}
+    try:
+        if file_sha256(capacity_fetch(decision_ref["path"])) != decision_ref["sha256"]:
+            return {"status": "HASH_DIFFERS", "reason": "CAPACITY's decision differs from the locked SHA-256"}
+        decision = _json(capacity_fetch, decision_ref["path"])
+        swapped = None
+        if decision_ref.get("descriptive"):
+            if file_sha256(capacity_fetch(decision_ref["descriptive"])) != decision_ref["descriptive_sha256"]:
+                return {"status": "HASH_DIFFERS",
+                        "reason": "CAPACITY's descriptive file differs from the locked SHA-256"}
+            swapped = _json(capacity_fetch, decision_ref["descriptive"]).get("swapped") or {}
+    except (OSError, ValueError) as error:
+        return {"status": "MISSING", "reason": f"CAPACITY's decision files cannot be read ({type(error).__name__})"}
+    pairing = {}
+    if swapped is not None:
+        for arm in K25.JCA_ARMS:
+            q14 = swapped.get(f"{arm}|P1") or {}
+            check = (q14.get("check") or {}).get("id3_shell_contrast") or {}
+            passes = q14.get("status") == "OK" and check.get("status") == "OK" and check.get("discriminates") is True
+            pairing[arm] = {"q14_status": q14.get("status"), "q14_reason": q14.get("reason"),
+                            "id3_check_status": check.get("status"), "id3_discriminates": check.get("discriminates"),
+                            "pairing_evidence": "Q14_ID3_PASSES" if passes else "NOT_SHOWN"}
+    reading = decision.get("jca_reading") or {}
+    return {"status": "OK", "decision": decision.get("decision"), "selection": decision.get("selection"),
+            "jca_row": reading.get("row"), "jca_status": reading.get("status"), "pairing_q14": pairing}
+
+
+def score(root, *, fetch=None, capacity_fetch):
+    """The package's reading from its saved files only (the run and the CPU rescoring call this same function)."""
+    root = Path(root)
+    fetch = fetch or (lambda relative: root / relative)
+    cfg, lock, cases, runs, problems = load_runs(root, fetch, capacity_fetch)
+    x = cfg["crosscheck"]
+    index = K21.read_index(fetch(INDEX), units=UNITS)
+    planned = [key for kind, key in planned_keys(cfg) if kind == "crosscheck"]
+    done = [key for key in planned if key in runs]
+    entry = index.get(("check", "anchors"))
+    anchors = anchor_check(root, fetch=fetch, capacity_fetch=capacity_fetch) if entry else None
+    stored_anchor = _json(fetch, entry["path"]) if entry else None
+    if anchors is not None and stored_anchor is not None and anchors["status"] != stored_anchor["status"]:
+        problems.append("the anchor check does not reproduce its stored outcome")
+    head = {"runs_planned": len(planned), "runs_done": len(done),
+            "runs_missing": [key for key in planned if key not in runs], "anchors": anchors,
+            "tolerance": {**x["anchor_tolerance"], "decision": "the researcher's (a proposal in the config)"},
+            "direction": x["direction"], "capacity": capacity_reading(lock, capacity_fetch)}
+    if problems:
+        return {**head, "status": "BLOCKED", "problems": problems, "controls": None, "readings": None,
+                "interpretation": {"status": "BLOCKED", "reason": "; ".join(problems[:6])}}
+    if anchors is None or anchors["status"] != "REPRODUCED":
+        return {**head, "status": "ANCHORS_NOT_REPRODUCED", "problems": [], "controls": None, "readings": None,
+                "interpretation": {"status": "NOT_READABLE", "reason": (
+                    "the anchors do not reproduce CAPACITY (or were not checked): the off-diagonal combinations were "
+                    "not run and the cross-check cannot be interpreted")}}
+    if head["runs_missing"]:
+        return {**head, "status": "INCOMPLETE", "problems": [], "controls": None, "readings": None,
+                "interpretation": {"status": "NOT_READABLE", "reason": f"{len(head['runs_missing'])} run(s) missing"}}
+    checks = controls(cfg, cases, runs)
+    values = readings(cfg, cases, runs)
+    if checks["R1"]["status"] != "PASS":
+        status, reason = "BLOCKED_R1_CONTROL", f"R1 control {checks['R1']['status']}: {checks['R1'].get('failures')}"
+    elif checks["S2"]["status"] not in ("PASS", "NOT_APPLICABLE"):
+        status, reason = "BLOCKED_S2_CONTROL", (
+            f"S2 control {checks['S2']['status']}: the comparison is not interpreted until the cause is found "
+            f"({checks['S2']['failures'][:3]})")
+    else:
+        status, reason = "READABLE", None
+    sensitivity = {}
+    for key, entry in values.items():
+        sensitivity[key] = {
+            direction: {level: (None if reading.get("status") != "OK" else {
+                "changed_stream": ("mean_abs_delta_p_id3_in_F" if direction == "labels_to_image" else
+                                   "image_mae_in_F"),
+                "changed_stream_exceeds_repeat": reading["exceeds_repeat"][
+                    "mean_abs_delta_p_id3_in_F" if direction == "labels_to_image" else "image_mae_in_F"],
+                "other_stream_exceeds_repeat": reading["exceeds_repeat"][
+                    "image_mae_in_F" if direction == "labels_to_image" else "mean_abs_delta_p_id3_in_F"]})
+                        for level, reading in entry[direction].items()}
+            for direction in ("labels_to_image", "image_to_labels")}
+    interpretation = {
+        "status": status, "reason": reason, "sensitivity": sensitivity,
+        "rule": ("card §5.3: a change above the repeat error when only the other stream's noise changes shows "
+                 "sensitivity on these two trials, not pairing; if the labels swell, the position shifts or the swap "
+                 "does not discriminate, the per-pair correspondence is not confirmed; near invariance is checked "
+                 "within each stream (changed_stream) before it is attributed to JCA; J2 may respond through its "
+                 "concatenated channels"),
+        "architecture_choice": ("allowed by the controls (the §5.4 row of CAPACITY may be used)" if status == "READABLE"
+                                else "not allowed: a control failed"),
+        "pairing": "CAPACITY's Q14 per arm (capacity.pairing_q14): evidence only where it passes its own rule"}
+    return {**head, "status": "COMPLETE", "problems": [], "controls": checks, "readings": values,
+            "interpretation": interpretation}
+
+
+def rescore(root, capacity_root):
+    """CPU: recompute the package's reading and anchor check from the saved arrays (and CAPACITY's locked files) and
+    compare them with the stored ones (1e-9), with every manifest against the files. Writes nothing."""
+    root = Path(root)
+    capacity = CapacityReader(capacity_root)
+    index = K21.read_index(root / INDEX, units=UNITS)
+    result = json.loads(json.dumps(score(root, capacity_fetch=capacity.fetch), allow_nan=False))
+    differences, checked = K21.manifest_problems(root)
+    differences = list(differences)
+    entry = index.get(("decision", "crosscheck"))
+    if entry is None:
+        return {"equal": None, "differences": ["no stored reading"], "status": result["status"]}
+    stored = json.loads((root / entry["path"]).read_text(encoding="utf-8"))
+    differences += KR.compare_readings(result, stored, tolerance=1e-9, path="crosscheck")
+    anchors = index.get(("check", "anchors"))
+    if anchors is not None:
+        again = json.loads(json.dumps(anchor_check(root, capacity_fetch=capacity.fetch), allow_nan=False))
+        differences += KR.compare_readings(again, json.loads((root / anchors["path"]).read_text(encoding="utf-8")),
+                                           tolerance=1e-9, path="anchors")
+    return {"equal": not differences, "differences": differences, "status": result["status"],
+            "interpretation": result["interpretation"]["status"], "manifest_entries_checked": checked}
+
+
+def show(state_or_result):
+    """Notebook: the anchors, the controls (R1, S2), both directions per arm and case, and CAPACITY's pairing."""
+    result = state_or_result
+    say = print
+    if isinstance(state_or_result, CrossRun):
+        say = state_or_result.say
+        entry = state_or_result.completed.get(("decision", "crosscheck"))
+        if entry is None:
+            say("No cross-check reading yet")
+            return None
+        result = json.loads(R._local(state_or_result, entry["path"]).read_text(encoding="utf-8"))
+    say(f"Cross-check: {result['status']}; runs {result['runs_done']}/{result['runs_planned']}; interpretation "
+        f"{result['interpretation']['status']} {result['interpretation'].get('reason') or ''}")
+    if result.get("anchors"):
+        say(f"Anchors: {result['anchors']['status']}; largest {result['anchors']['largest']}; tolerance "
+            f"{result['tolerance']['max_abs_difference']} ({result['tolerance']['status']})")
+    for name, check in (result.get("controls") or {}).items():
+        say(f"Control {name}: {check.get('status')} {check.get('failures') or ''}")
+        for row in check.get("rows", []):
+            say(f"  {row}")
+    lines = []
+    for key, entry in (result.get("readings") or {}).items():
+        for direction in ("labels_to_image", "image_to_labels"):
+            for level, reading in entry[direction].items():
+                if reading.get("status") != "OK":
+                    lines.append({"arm|case": key, "direction": direction, "kept": level, "status": reading["status"]})
+                    continue
+                lines.append({"arm|case": key, "direction": direction, "kept": level,
+                              "image_mae_in_F": reading["image_mae_in_F"],
+                              "mean_abs_dp3_in_F": reading["mean_abs_delta_p_id3_in_F"],
+                              "labels_changed_in_F": reading["labels_changed_in_F"],
+                              "id3_state_changes": reading["id3_state_changes"],
+                              "kappa_change": reading["kappa"]["change"],
+                              "border_changes": (reading["border_1mm"] or {}).get("id3_state_changes"),
+                              "exceeds_repeat_image": reading["exceeds_repeat"]["image_mae_in_F"],
+                              "exceeds_repeat_dp3": reading["exceeds_repeat"]["mean_abs_delta_p_id3_in_F"]})
+    try:
+        import pandas as pd
+        from IPython.display import display
+
+        if lines:
+            display(pd.DataFrame(lines).round(6))
+    except ImportError:
+        for line in lines:
+            say(str(line))
+    capacity = result.get("capacity") or {}
+    say(f"CAPACITY: {capacity.get('decision')}; §5.4 {capacity.get('jca_row')}; pairing (Q14) "
+        f"{ {k: v.get('pairing_evidence') for k, v in (capacity.get('pairing_q14') or {}).items()} }")
+    return result

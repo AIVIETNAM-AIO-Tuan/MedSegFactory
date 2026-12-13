@@ -1,0 +1,259 @@
+{
+  "experiment": "EXP-2026-025",
+  "version": "k1-025-jca-v1",
+  "card": "experiments/registry/EXP-2026-025.md",
+  "card_revision": "r1 (card of 13/12/2026, Codex), implemented by Claude on 13/12-14/12/2026 on the CPU; Codex's two review notes in card §4 are limits of interpretation, not code changes: X2 tests one late exchange at 1 mm, against MSF's 16 JCA positions per U-Net pass (a fail does not exclude multi-scale JCA, a pass does not show that one position suffices), and the 3x3x3 sliding window was chosen after looking at the known TRAIN case (to be stated when interpreting)",
+  "approved": "2026-12-13: the researcher asked to implement EXP-2026-025 per its card and the parallel handoff (docs/CLAUDE_EXP021_025_PARALLEL.md); a GPU run needs the researcher's separate permission",
+  "scope": "Package A, architecture branch: the two accepted TRAIN cases of EXP-2026-018 (P1, N1), one [16, 48, 48] patch each at 1 mm, the oracle scaffold and oracle refiner support S of EXP-2026-020; capacity only (can two streams that exchange features at every denoising step fit the fixed POST target in the same sample), no generalization, no population CI, not a clinical claim; outputs are synthetic and their labels are not ground truth; R0, J0, R1, J1, J2 retrained in the same run as controls, S2 (two streams, self-attention per stream) and X2 (two streams, MSF's joint cross-attention order) added",
+  "oracle": {
+    "declared": true,
+    "role": "oracle_train_scaffold",
+    "pre_only_path": false,
+    "inputs_with_post_information": ["K_oracle (cells of W from the TRAIN post-op scan)", "S, F and alpha (coarse POST class locations)", "the patch location"],
+    "note": "card §2: K, S, F, alpha and the patch carry POST information also at sampling; package A has no PRE-only path (handoff Q02)"
+  },
+  "run_prefix": "EXP-2026-025_",
+  "run_tag": "EXP-2026-025_jca_capacity_r1",
+  "inherit": {
+    "from": "configs/experiments/EXP-2026-020.json",
+    "sha256_lf": "b8bd43c1a6a8fd2411444a2e90b9142a33cc5cd81de7626d767429efcc5abd85",
+    "blocks": ["models", "frozen_configs", "soft_cavity", "base", "scaffold", "edit", "refiner", "training", "sampling", "evaluation", "batch"],
+    "parent_blocks": ["k1", "pilot", "dataset"],
+    "rule": "the effective config takes these blocks verbatim from EXP-2026-020's config (checked by its LF SHA-256 and its own validator), as EXP-2026-021 does; nothing inherited is changed"
+  },
+  "parent": {
+    "exp020": {
+      "backend_sha": "caf280ff075ea14325bc6fe60903faefff5c6c6d",
+      "drive_run": ["EXP-2026-020", "EXP-2026-020_capacity_r1"],
+      "run_tag": "EXP-2026-020_capacity_r1",
+      "version": "k1-joint-refine-capacity-v2",
+      "scores_file": "scores_session1.json",
+      "scores_sha256": "c4056b14c3333d8c58ab66dcfab6d770e346e5cb295c1368d0830d46ff1d6801",
+      "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "base_units": 8,
+      "role": "read only: the base cache (8 K1 bases, the PRE round trips) and the D-read/D-joint readings that R0/J0 are compared with"
+    }
+  },
+  "baseline": {
+    "experiment": "EXP-2026-021",
+    "run_tag": "EXP-2026-021_capacity_r2",
+    "backend_sha": "6aaab7292f110e1cde5663bfcf89dc0dd891974f",
+    "config": "configs/experiments/EXP-2026-021-r2.json",
+    "config_sha256_lf": "2354027d2cbae196226c733f225f78c6fdad5ca04cbfd7afb11d0e25432d30e9",
+    "role": "card §1: the reference the card reads EXP-2026-025 against; its config is checked by this LF SHA-256 and its A0 table, 020 parent, compute flags and trace steps must be the same; no file of that run is read and nothing of it enters the decision"
+  },
+  "variants": {
+    "order": ["R0", "J0", "R1", "J1", "J2", "S2", "X2"],
+    "mode": {
+      "R0": "read",
+      "J0": "joint",
+      "R1": "read",
+      "J1": "joint",
+      "J2": "joint",
+      "S2": "joint",
+      "X2": "joint"
+    },
+    "mask_loss": {
+      "R0": "CE0",
+      "J0": "CE0",
+      "R1": "CEbal",
+      "J1": "CEbal",
+      "J2": "CEbal",
+      "S2": "CEbal",
+      "X2": "CEbal"
+    },
+    "image_loss": {
+      "R0": "locked at 0",
+      "J0": "MSE",
+      "R1": "locked at 0",
+      "J1": "MSE",
+      "J2": "MSE + contrast",
+      "S2": "MSE + contrast",
+      "X2": "MSE + contrast"
+    },
+    "loss_of": {
+      "R0": "R0",
+      "J0": "J0",
+      "R1": "R1",
+      "J1": "J1",
+      "J2": "J2",
+      "S2": "J2",
+      "X2": "J2"
+    },
+    "family": {
+      "R0": "joint_refiner_020",
+      "J0": "joint_refiner_020",
+      "R1": "joint_refiner_020",
+      "J1": "joint_refiner_020",
+      "J2": "joint_refiner_020",
+      "S2": "two_stream_local_attention",
+      "X2": "two_stream_local_attention"
+    },
+    "routing": {
+      "S2": "self",
+      "X2": "joint"
+    },
+    "candidates": ["J0", "J1", "J2", "S2", "X2"],
+    "controls": ["R0", "R1"],
+    "selection_order": ["J0", "J1", "J2", "S2", "X2"],
+    "comparators": {
+      "J0": "R0",
+      "J1": "R1",
+      "J2": "R1",
+      "S2": "R1",
+      "X2": "R1"
+    },
+    "previous": {
+      "J1": "J0",
+      "J2": "J1",
+      "S2": "J2",
+      "X2": "S2"
+    },
+    "also_against": {
+      "X2": "J2"
+    },
+    "shell_gradient": {
+      "J2": "kept",
+      "S2": "kept",
+      "X2": "kept"
+    },
+    "start": "R0, J0, R1, J1, J2 from build_refiner(width 16, seed 2026): one start hash; S2 and X2 from the same trunk and heads, then the block in a forked CPU random state (seed 2026): one start hash for both; the trunk-and-heads hash is the same in both families; the same case order, optimizer and draws for all seven arms; no warm start"
+  },
+  "architecture": {
+    "id": "k1-025-two-stream-local-attention-v1",
+    "arms": ["S2", "X2"],
+    "rows": "before the stem each case becomes two rows, the image row [r_t, 0, 0, 0, 0, c] and the mask row [0, m_t(4), c] with c = [B, PRE, K, alpha]; all image rows, then all mask rows, the people in the same order in both halves; t, h and c duplicated in that order; the zeros only pad the shared 9-channel stem; the trunk is JointPixelUNet 16/32/64 (GroupNorm per row, skips within a row); the rows are split again before the block",
+    "block_after": "dec1",
+    "neighbourhood": [3, 3, 3],
+    "heads": 2,
+    "head_dim": 8,
+    "layernorm_eps": 1e-05,
+    "query_chunk_voxels": 4096,
+    "block_seed": 2026,
+    "query_sources": {
+      "S2": {"image_query": "i", "image_key_value": "i", "mask_query": "m", "mask_key_value": "m"},
+      "X2": {"image_query": "m", "image_key_value": "i", "mask_query": "T_I (merged heads, before W_out)", "mask_key_value": "m"}
+    },
+    "order": {
+      "S2": "T_I = A_I(i, i) and T_M = A_M(m, m); I' = I + W_out(T_I), M' = M + W_out(T_M)",
+      "X2": "T_I = A_I(m, i) first, then T_M = A_M(T_I, m) with T_I before W_out; I' = I + W_out(T_I), M' = M + W_out(T_M); no detach"
+    },
+    "init": "trunk and heads by build_refiner(16, seed 2026) (the image head at zero); then the block built in a forked CPU random state seeded with 2026 and re-drawn from its own CPU generator (seed 2026): Xavier uniform (gain 1) of Q_I, K_I, V_I, Q_M, K_M, V_M in that order, LayerNorm weight 1 and bias 0, W_out weight and bias 0 (S2 and X2 start with the same forward); the caller's random state is restored",
+    "parameters": {
+      "old_family": 492213,
+      "two_stream": 494053,
+      "block": 1840
+    },
+    "source": "MedSegFactory's code in this repository, StableDiffusion/Our_Attention.py lines 867-941 (the image query from the mask hidden states, the mask query from the image attention result before to_out, one shared to_out); a conceptual adaptation to 3-D features at 1 mm, no 2-D JCA weight; one shared LayerNorm(16, eps 1e-5), 2 heads x 8 dimensions (scale 1/sqrt 8), softmax over the in-grid 3x3x3 neighbours (corner 8, edge 12, face 18, interior 27; no wrap, no padding token), six bias-free Linear(16, 16) and one shared W_out Linear(16, 16) with bias; the queries are processed in chunks of the flattened ZYX axis, every chunk reading its neighbours across the chunk border; no patch x patch matrix"
+  },
+  "loss": {
+    "piece_weight": 0.05,
+    "contrast_weight": 0.1,
+    "ce0": "sum_b sum_Rb(e) / N, R_b = F_b ∩ valid_b, e = -sum_c y_c log softmax_c (fp32), 020's soft targets",
+    "cebal": "sum_b (n_b / N) [(1 - w_b) mean_Rb(e) + w_b mean_{c in C_b} mean_c(e)], w_b = piece_weight if C_b is not empty else 0",
+    "mse": "sum_b sum_Rb (r_hat - r*)^2 / N, r* = 1_F (POST - B), pooled over the batch (020)",
+    "contrast": "mean_{c in H} [D_c(X_hat) - D_c(POST)]^2, X_hat = condition[:, 0] + condition[:, 3] * r_hat[:, 0], D_c(X) = mean_c(X) - mean_shell(c)(X), POST and the selectors detached, the gradient through the shell mean kept (g = 1); J2, S2 and X2 use exactly this loss (card §3: CEbal(w = 0.05) + MSE + 0.10 Lcontrast), S2 and X2 under their own names",
+    "ce_pieces": "C_b: expert ID 3 components, 26-connected on the frame, complete in the patch, entirely in valid and in the alpha = 1 core; no filter on brightness, prediction or size",
+    "contrast_pieces": "H: the components reference_components marks eligible whose whole shell lies in valid ∩ alpha = 1; P1 must give 2, else BLOCKED_INPUT before training (C21-05)",
+    "both_off": "R0 and J0 call the 020 loss function itself (bitwise)"
+  },
+  "inputs_expected": {
+    "P1": {
+      "k_patch_voxels": 3712,
+      "F_voxels": 32301,
+      "alpha_core_voxels": 29444,
+      "cavity_roi_voxels": 96,
+      "rim_voxels": 1360,
+      "id3_patch_voxels": 135,
+      "id3_in_alpha_core": 135,
+      "F_voxels_outside_U": 21241,
+      "component_voxels": [17, 49, 41, 3, 25],
+      "component_complete": [false, false, true, true, false],
+      "ce_pieces": [3, 4],
+      "contrast_pieces": [3, 4],
+      "contrast_shell_voxels_unordered": [132, 145],
+      "contrast_post": [0.06653, 0.14612]
+    },
+    "N1": {
+      "k_patch_voxels": 26016,
+      "F_voxels": 31548,
+      "alpha_core_voxels": 27451,
+      "cavity_roi_voxels": 10446,
+      "rim_voxels": 7931,
+      "id3_patch_voxels": 0,
+      "id3_in_alpha_core": 0,
+      "F_voxels_outside_U": null,
+      "component_voxels": [],
+      "component_complete": [],
+      "ce_pieces": [],
+      "contrast_pieces": [],
+      "contrast_shell_voxels_unordered": [],
+      "contrast_post": []
+    },
+    "contrast_post_tolerance": 1e-05,
+    "source": "card A0 table and text (Codex, 12/12/2026); F, core, ROI/rim, ID 3, component sizes and POST contrasts match EXP-2026-020's scores; K, F outside U and the shells were not checked before this run (C21-13); a difference is BLOCKED_INPUT_DRIFT"
+  },
+  "evaluation_021": {
+    "j0_mae_ratio_max": 1.05,
+    "absolute_cavity_max_L": 0.5,
+    "absolute_cavity_min_kappa": 0.3,
+    "drift_tolerance": 1e-09,
+    "rescore_tolerance": 1e-09,
+    "compose_tolerance": 1e-06,
+    "primary_per_variant": 6,
+    "rules": "EXP-2026-021 card A2 unchanged for every joint arm, S2 and X2 included (card §5.1): the 020 readings and thresholds (inherited 'evaluation'), the J0 guard of J1, J2, S2 and X2 (MAE <= 1.05 x J0's, same seed), the absolute cavity gate on the final images of the candidates (L <= 0.5, kappa >= 0.30, ROI and rim >= 50 voxels); R is scored with the base guard only and never selected; 3/3 seeds on the same arm; selection J0 -> J1 -> J2 -> S2 -> X2 (the simplest passing arm); the card §5.4 reading and the X2-S2, X2-J2, S2-J2 comparisons are added to the decision and never change the selection; no new threshold"
+  },
+  "trace": {
+    "steps": [1, 10, 25, 40, 50],
+    "outputs": "primary only: 7 arms x 2 cases x 3 seeds = 42 trajectories",
+    "stored": "per traced step: the real timestep, r0 the trajectory used, the softmax of the logits; float32 inside the output's npz",
+    "use": "descriptive only, computed after the outputs are locked; never used to select a checkpoint"
+  },
+  "compute": {
+    "deterministic_algorithms": true,
+    "deterministic_warn_only": true,
+    "cudnn_benchmark": false,
+    "cublas_workspace_config": ":4096:8",
+    "note": "the flags EXP-2026-020's phase CAPACITY ran with (skeleton_test_run.load_k1 and the 020 notebook): set before training even when no K1 is loaded; the trunk's trilinear upsampling has no deterministic CUDA backward (PyTorch warns and runs it), so GPU training is not bitwise reproducible; every flag is recorded in the lock"
+  },
+  "crosscheck": {
+    "version": "k1-025-jca-crosscheck-v1",
+    "run_tag": "EXP-2026-025_jca_capacity_r1_crosscheck",
+    "drive_run": ["EXP-2026-025", "EXP-2026-025_jca_capacity_r1_crosscheck"],
+    "arms": ["R1", "J2", "S2", "X2"],
+    "aliases": ["P1", "N1"],
+    "base_seed": 44,
+    "noise_seeds": [11, 44],
+    "repeat": [11, 11],
+    "runs": 40,
+    "anchors": [
+      {"noise_r": 11, "noise_m": 11, "capacity_noise": 11, "capacity_base": 44},
+      {"noise_r": 44, "noise_m": 44, "capacity_noise": 44, "capacity_base": 44}
+    ],
+    "anchor_tolerance": {
+      "labels_identical": true,
+      "max_abs_difference": 0.0001,
+      "arrays": ["image", "residual", "mask_probs"],
+      "status": "proposal, not fixed by the card: EXP-2026-021 A7's local technical rule (identical labels, max abs difference <= 0.0001); the researcher's decision before the cross-check runs"
+    },
+    "direction": "44 minus 11",
+    "border_mm": 1.0,
+    "noise": "the standard function of CAPACITY (k1_joint_refine_model.initial_noise): channel 0 (the residual) from seed noise_r, channels 1-4 (the classes) from seed noise_m; the same conditions, base 44, lock and 50 DDIM steps",
+    "requires": "CAPACITY committed (decision|capacity COMPLETE) with the four arms' checkpoints, base 44 of both cases and the anchor outputs verified by their SHA-256; the CAPACITY folder is read only; the cross-check is a separate package with its own folder, manifest and journal (40 sampling keys, never added to CAPACITY's 78 rows)",
+    "controls": "R1 returns B exactly (image and residual) in every run; S2 with fixed weights keeps the image when only the mask noise changes and keeps the class probabilities when only the image noise changes (equality on a deterministic CPU fixture; on the run's backend within the repeat error of the same inputs, re-checked on the deterministic path when it fails); a failed S2 control blocks the interpretation; J2 may show cross effects through the concatenated channels"
+  },
+  "output": {
+    "drive_base": ["RHUH-GBM", "synthesis"],
+    "drive_run": ["EXP-2026-025"],
+    "expect_in_base": ["EXP-2026-001"]
+  },
+  "estimates": {
+    "label": "estimate, not a measurement",
+    "basis": "EXP-2026-021 r1 on an RTX PRO 6000 Blackwell (its phase records): G 166 s, BASE 144 s, CAPACITY 663 s for 5 variants and 50 outputs (about 133 s per arm); S2 and X2 send two rows per case through the trunk and add the local attention: on this laptop's CPU one forward and backward of batch 2 on [16, 48, 48] took 1.78 s for X2 against 0.21 s for the 020 refiner (a CPU timing, not a GPU one); each of S2 and X2 is assumed here at 3 to 5 times an old arm on the GPU; refiner_minutes_gpu is only used by the projection printed after the first regenerated base",
+    "minutes_with_cache": [25, 40],
+    "minutes_if_bases_regenerated": [35, 50],
+    "refiner_minutes_gpu": 30,
+    "crosscheck_minutes_gpu": [5, 20],
+    "outputs": "7 arms x 2 cases x 5 (noise, base) pairs = 70 outputs (42 primary, traced); the cross-check adds 40 separate runs in its own package"
+  }
+}
