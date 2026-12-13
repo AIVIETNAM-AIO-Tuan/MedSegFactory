@@ -2439,3 +2439,16 @@ after run r1.
   trusts the journal on Drive only after phase G finds every committed file; a missing committed file blocks the run
   (r2 registers one run tag, so another run is the researcher's decision); r1's run folder is not changed and its
   manifest is read with a line-prefix rule for the journal entry.
+
+## 2026-12-14 - EXP-2026-021 r3 and EXP-2026-025: implementation choices
+
+- Shared runner: new_state sends the SHA-256 sidecars of config, identity and plan with their files (a bug fix, no
+  design change); figure titles name the run's experiment; EXP-2026-025's own sidecar workaround removed.
+- r3: a missing or wrong r2 history never blocks r3 (card A6.6); the J4 reading gives CONTROL_FAILURE_NOT_REPRODUCED
+  whenever either old control failure does not recur and REJECTED_ON_THIS_PILOT only when both recur and J4 fails
+  (card A6.4 item 5 does not cover one failure; pending the researcher); "J3 lacks contrast" is a signed D_gen/D_real
+  below 0.5 with D_real > 0.
+- 025: the block's separate RNG is a forked RNG plus its own generator (seed 2026); the "source hash" is the SHA-256
+  of the parent hashes; the section 5.3 package has its own folder and version; its 1 mm border uses A6.5's
+  tolerance; the anchor tolerance stays a config proposal (A7's rule) until the researcher decides; the S2 control
+  passes when a change is within the repeat error and also checks the residual.

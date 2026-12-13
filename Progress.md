@@ -2108,3 +2108,35 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
   and put pair_na in the lock; 023 lock control_seed. The B1 preflight record still holds v1 locks (not rerun).
 - NOT RUN: GPU, Colab, real Drive, DEV, TEST; EXP-2026-024 untouched. Next: the researcher approves the push to the
   fork branch; then the notebook goes to the main tree and r2 runs on the same GPU type as r1.
+
+## 2026-12-14 - EXP-2026-021 r3 (J4) and EXP-2026-025 (S2/X2) implemented on the CPU (not pushed, not run on a GPU)
+
+- Implemented per docs/CLAUDE_EXP021_025_PARALLEL.md and the two cards as two independent Colab runs: r3 in 3d2b5e6
+  (J4 = half of the direct gradient through the shell mean; card A6.5 diagnostics from the locked arrays; the J4
+  reading of A6.4 item 5 beside A2 and J3's recovery reading; r2's history read only, never blocking), EXP-2026-025
+  in c81a077 (two-stream refiner on the 020 trunk, one 3x3x3 sliding-window attention block after dec1, S2 per stream
+  and X2 in MSF's JCA order, W_out at 0, +1,840 parameters; runner adapter with per-family start hashes and strict
+  checkpoint metadata; the section 5.3 two-way noise check in its own folder). Both notebooks pinned to c81a077 in
+  c86f885; each has its own work folder, local root, tag, journal and Drive folder.
+- Shared runner bug found while implementing 025 and fixed in 3d2b5e6: new_state wrote the SHA-256 sidecars of
+  config, identity and plan but did not send them, and publish_pending owes them, so a runtime lost before the first
+  full sync left a run that could never be confirmed. r2 was not affected (confirmed 333/333). The regression test
+  fails on the old code and passes on the new one for r1, r2, r3 and 025.
+- Tests on a clean checkout of c86f885 (CPU, local only): 765 tests (021 392 incl. r3 228, 025 156, 020 and Drive 78,
+  joint-pixel 45, 022 54, 023 40); 764 passed at once, the last read the notebook file that Git's Windows checkout
+  turns into CRLF while the stored blob is LF, and passes after the test reads the stored line endings. Ruff clean on
+  every changed file. CLI --check and --preflight ok for r1 74/50/30/58/5, r2 85/60/36/68/6, r3 and 025
+  96/70/42/78/7. Real r1 and r2 rescored read only with the committed code: 0 differences, digests identical to the
+  baseline, no file changed in either run folder.
+- Checked read only: the final weights of R0, J0, R1, J1 and J2 are bit-identical between r1 and r2 (same GPU, torch
+  2.14.1+cu130), so the old arms of r3 and 025 will likely reproduce r2; the start hash depends on the torch version
+  (r2 01ff93f3, CPU torch 2.13.0 4514d0d3) and is compared only within a run. The A6.5c keep-noise pair
+  (11,11)/(11,44) is dominated by the base difference B11-B44: J3's raw expected signs come from the base, its
+  refiner part has the opposite signs.
+- Open points recorded in both cards as proposals for the researcher: the refiner part for A6.5c; a descriptive
+  final-weight hash check against r2; the J4 reading when only one control failure recurs; the reading of "J3 lacks
+  contrast"; the section 5.3 anchor tolerance (A7's 1e-4 proposal, same GPU type as CAPACITY); 5.3 when CAPACITY is
+  BLOCKED; the S2 control re-checked by hand on the CPU if it fails on the GPU.
+- NOT RUN: GPU, Colab, real Drive, DEV, TEST; EXP-2026-022 to 024 untouched; Codex's test_k1_021_a7*.py not run.
+  Next: the researcher's decisions on the open points, then the push approval; then each notebook on its own GPU,
+  preferably the RTX PRO 6000 Blackwell that ran r2.
