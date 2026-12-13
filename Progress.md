@@ -2140,3 +2140,27 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - NOT RUN: GPU, Colab, real Drive, DEV, TEST; EXP-2026-022 to 024 untouched; Codex's test_k1_021_a7*.py not run.
   Next: the researcher's decisions on the open points, then the push approval; then each notebook on its own GPU,
   preferably the RTX PRO 6000 Blackwell that ran r2.
+
+## 2026-12-14 - Codex's 14/12 review built into EXP-2026-021 r3 and EXP-2026-025 (CPU only; push approved)
+
+- Researcher approved on 14/12/2026: implement Codex's 14/12 proposals (A6.5c, BLOCKED handling, the locked anchor
+  tolerance, saved noise tensors for a rescore on another machine), keep the J4 reading, add final-weight hashes if
+  convenient; no change of architecture, cohort, arms or A2 thresholds, and no LUMIERE in either experiment.
+- Code 4708903; both notebooks re-pinned to its full SHA in 9941781.
+  - A6.5c: each U/V pair's raw difference is split into the base part (bases verified by file and patch SHA-256)
+    and the refiner part, which must equal alpha_a*r_a - alpha_b*r_b in F (technical tolerance 1e-5). READ_HERE only
+    on the pair that keeps the base (base part exactly 0), DESCRIBE_ONLY otherwise; R0/R1 must have a zero refiner
+    part. On real r2 (read only) J3's keep-noise pair gives Codex's numbers: raw +0.010474/-0.036388, base
+    +0.044703/-0.151296, refiner -0.034229/+0.114908.
+  - EXP-2026-025 CAPACITY gate (READY / CAPACITY_BLOCKED / NOT_READABLE / DATA_NOT_INTACT) before the 5.3 package
+    opens or creates its Drive folder, in the notebook, prepare_local, new_state (also on resume), every session's
+    lock, score and rescore. BLOCKED or not readable on intact data runs only as a diagnostic package
+    (DIAGNOSTIC_ONLY, never an architecture choice); damaged data always stops.
+  - Saved noise: seeds 11 and 44 drawn once after the lock, each equal by SHA-256 to CAPACITY's anchor noise, kept as
+    units noise|s11 and noise|s44 (45 keys, still 40 runs); runs, resumes and CPU rescores combine only these.
+  - Anchor tolerance locked: labels identical and max |delta| <= 1e-4 (inclusive) on image, residual and mask_probs;
+    S2's control keeps its own repeat error.
+  - Final weights: r3 and 025 record each trained arm's final SHA-256 beside r2's (descriptive only).
+- Tests: clean checkout of 9941781 (CPU, local only): 804/804 passed (021 400 incl. r3 236, 025 187, 020 48, Drive 30, joint-pixel 45, 022 54, 023 40); ruff clean; --check and --preflight ok for r1, r2, r3 and 025 (5.3 package 45 keys, 40 runs); real r1 and r2 rescored read only: 0 differences, digests identical, no file changed in either run folder; 8/8 reintroduced faults caught by the tests; test suite manifest test_suite_sha256_9941781.txt (56 files, SHA-256 24f5238db6fced80) in the review qc folder.
+- NOT RUN: GPU, Colab, real Drive, DEV, TEST; timing and VRAM of the attention block; EXP-2026-022 to 024 untouched.
+  Next: push, copy both notebooks to the main tree, then each notebook on its own GPU (RTX PRO 6000 Blackwell).

@@ -2452,3 +2452,15 @@ after run r1.
   of the parent hashes; the section 5.3 package has its own folder and version; its 1 mm border uses A6.5's
   tolerance; the anchor tolerance stays a config proposal (A7's rule) until the researcher decides; the S2 control
   passes when a change is within the repeat error and also checks the residual.
+
+## 2026-12-14 - Codex's 14/12 review of EXP-2026-021 r3 and EXP-2026-025: decisions
+
+- Researcher approved Codex's 14/12 proposals; the J4 reading stays as in c81a077; final-weight hashes are a
+  descriptive field that never blocks a run (r1 and r2 do not have it, so their rescores are unchanged).
+- The 5.3 anchor tolerance is locked, no longer a proposal: labels identical, max |delta| <= 1e-4 on image, residual
+  and mask_probs; never S2's threshold.
+- A CAPACITY that is BLOCKED or not readable on intact data allows only a diagnostic 5.3 package (explicit flag,
+  recorded in the identity, DIAGNOSTIC_ONLY); damaged CAPACITY data always stops the package.
+- The 5.3 noise is drawn once, checked against CAPACITY's, saved and never redrawn, so a rescore on another machine
+  reads the same tensors.
+- Codex's markers were folded into dated prose in both cards; the cards stay uncommitted (Codex's files).
