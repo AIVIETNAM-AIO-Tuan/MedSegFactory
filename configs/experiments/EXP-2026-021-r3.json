@@ -1,0 +1,185 @@
+{
+  "experiment": "EXP-2026-021",
+  "version": "k1-021-component-loss-v3",
+  "card": "experiments/registry/EXP-2026-021.md",
+  "card_revision": "r3 (card A6, Codex 13/12/2026, after the CPU rescoring of r2 in A6.1; handoffs docs/CLAUDE_EXP021_R3.md and docs/CLAUDE_EXP021_025_PARALLEL.md); r1's and r2's configs, notebooks and run folders stay as they are; A7 is a separate analysis and is not part of this run",
+  "approved": "13/12/2026: the researcher asked to implement EXP-2026-021 r3 per card A6 and the parallel handoff (docs/CLAUDE_EXP021_025_PARALLEL.md); a GPU run needs separate permission",
+  "scope": "Package A: the two accepted TRAIN cases of EXP-2026-018 (P1, N1), one [16, 48, 48] patch each, the oracle scaffold and oracle refiner support S of EXP-2026-020; capacity only (can the 020 refiner represent both small pieces and their image signal on these two patches), no generalization, no population CI, not a clinical claim; outputs are synthetic and their labels are not ground truth; r3 changes one thing, J4 (J2 with half of the direct gradient of Lcontrast through the shell mean, g = 0.5, card A6.3), and retrains the six r2 variants in the same run as its controls; one training seed, no coefficient sweep",
+  "oracle": {
+    "declared": true,
+    "role": "oracle_train_scaffold",
+    "pre_only_path": false,
+    "inputs_with_post_information": ["K_oracle (cells of W from the TRAIN post-op scan)", "S, F and alpha (coarse POST class locations)", "the patch location"],
+    "note": "card A0.2: K, S, F, alpha and the patch carry POST information also at sampling; package A has no PRE-only path (handoff Q02)"
+  },
+  "run_prefix": "EXP-2026-021_",
+  "run_tag": "EXP-2026-021_capacity_r3",
+  "inherit": {
+    "from": "configs/experiments/EXP-2026-020.json",
+    "sha256_lf": "b8bd43c1a6a8fd2411444a2e90b9142a33cc5cd81de7626d767429efcc5abd85",
+    "blocks": ["models", "frozen_configs", "soft_cavity", "base", "scaffold", "edit", "refiner", "training", "sampling", "evaluation", "batch"],
+    "parent_blocks": ["k1", "pilot", "dataset"],
+    "rule": "the effective config takes these blocks verbatim from EXP-2026-020's config (checked by its LF SHA-256 and its own validator); nothing inherited is changed"
+  },
+  "parent": {
+    "exp020": {
+      "backend_sha": "caf280ff075ea14325bc6fe60903faefff5c6c6d",
+      "drive_run": ["EXP-2026-020", "EXP-2026-020_capacity_r1"],
+      "run_tag": "EXP-2026-020_capacity_r1",
+      "version": "k1-joint-refine-capacity-v2",
+      "scores_file": "scores_session1.json",
+      "scores_sha256": "c4056b14c3333d8c58ab66dcfab6d770e346e5cb295c1368d0830d46ff1d6801",
+      "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "base_units": 8,
+      "role": "read only: the base cache (8 K1 bases, the PRE round trips) and the D-read/D-joint readings that R0/J0 are compared with"
+    },
+    "r2": {
+      "backend_sha": "6aaab7292f110e1cde5663bfcf89dc0dd891974f",
+      "drive_run": ["EXP-2026-021", "EXP-2026-021_capacity_r2"],
+      "run_tag": "EXP-2026-021_capacity_r2",
+      "version": "k1-021-component-loss-v2",
+      "scores_file": "scores_session1.json",
+      "scores_sha256": "b5baf1ce6e7b0f15c570cce7986fc258e9a7689a6d0272d7bc5d4c785c1b474c",
+      "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "role": "read only: r2's scores for the descriptive J2/J3 r2/r3 table of card A6.4 item 4 and A6.6; never a control, never part of the A2 decision; a missing folder or another SHA-256, tag, version or backend records a missing comparison (the table is not used) and never blocks r3; no checkpoint, ledger or output of r2 is read"
+    }
+  },
+  "variants": {
+    "order": ["R0", "J0", "R1", "J1", "J2", "J3", "J4"],
+    "mode": {
+      "R0": "read",
+      "J0": "joint",
+      "R1": "read",
+      "J1": "joint",
+      "J2": "joint",
+      "J3": "joint",
+      "J4": "joint"
+    },
+    "mask_loss": {
+      "R0": "CE0",
+      "J0": "CE0",
+      "R1": "CEbal",
+      "J1": "CEbal",
+      "J2": "CEbal",
+      "J3": "CEbal",
+      "J4": "CEbal"
+    },
+    "image_loss": {
+      "R0": "locked at 0",
+      "J0": "MSE",
+      "R1": "locked at 0",
+      "J1": "MSE",
+      "J2": "MSE + contrast",
+      "J3": "MSE + contrast with the shell mean detached",
+      "J4": "MSE + contrast with half of the shell-mean gradient"
+    },
+    "candidates": ["J0", "J1", "J2", "J3", "J4"],
+    "controls": ["R0", "R1"],
+    "selection_order": ["J0", "J1", "J2", "J3", "J4"],
+    "comparators": {
+      "J0": "R0",
+      "J1": "R1",
+      "J2": "R1",
+      "J3": "R1",
+      "J4": "R1"
+    },
+    "start": "every variant from build_refiner(width 16, seed 2026): the same initial weights hash, case order, optimizer and draws; no warm start",
+    "shell_gradient": {
+      "J2": "kept",
+      "J3": "detached",
+      "J4": "half"
+    },
+    "also_against": {
+      "J3": "J1",
+      "J4": "J2"
+    },
+    "shell_gradient_factor": {
+      "J2": 1.0,
+      "J3": 0.0,
+      "J4": 0.5
+    }
+  },
+  "loss": {
+    "piece_weight": 0.05,
+    "contrast_weight": 0.1,
+    "ce0": "sum_b sum_Rb(e) / N, R_b = F_b ∩ valid_b, e = -sum_c y_c log softmax_c (fp32), 020's soft targets",
+    "cebal": "sum_b (n_b / N) [(1 - w_b) mean_Rb(e) + w_b mean_{c in C_b} mean_c(e)], w_b = piece_weight if C_b is not empty else 0",
+    "mse": "sum_b sum_Rb (r_hat - r*)^2 / N, r* = 1_F (POST - B), pooled over the batch (020)",
+    "contrast": "mean_{c in H} [D_c(X_hat) - D_c(POST)]^2, X_hat = condition[:, 0] + condition[:, 3] * r_hat[:, 0], D_c(X) = mean_c(X) - mean_shell(c)(X), POST and the selectors detached; J3 (card A5.1): the same values with mean_shell(c)(X_hat) detached, so only the piece voxels get this term's gradient (MSE and the shared parameters still reach the shell); J4 (card A6.3): the same values with m_eff = m.detach() + 0.5 (m - m.detach()), m = mean_shell(c)(X_hat), so the shell voxels get half of J2's direct gradient of this term (g = 1 for J2, 0 for J3, 0.5 for J4); the weight of the whole term is unchanged",
+    "ce_pieces": "C_b: expert ID 3 components, 26-connected on the frame, complete in the patch, entirely in valid and in the alpha = 1 core; no filter on brightness, prediction or size",
+    "contrast_pieces": "H: the components reference_components marks eligible whose whole shell lies in valid ∩ alpha = 1; P1 must give 2, else BLOCKED_INPUT before training (C21-05)",
+    "both_off": "R0 and J0 call the 020 loss function itself (bitwise)"
+  },
+  "inputs_expected": {
+    "P1": {
+      "k_patch_voxels": 3712,
+      "F_voxels": 32301,
+      "alpha_core_voxels": 29444,
+      "cavity_roi_voxels": 96,
+      "rim_voxels": 1360,
+      "id3_patch_voxels": 135,
+      "id3_in_alpha_core": 135,
+      "F_voxels_outside_U": 21241,
+      "component_voxels": [17, 49, 41, 3, 25],
+      "component_complete": [false, false, true, true, false],
+      "ce_pieces": [3, 4],
+      "contrast_pieces": [3, 4],
+      "contrast_shell_voxels_unordered": [132, 145],
+      "contrast_post": [0.06653, 0.14612]
+    },
+    "N1": {
+      "k_patch_voxels": 26016,
+      "F_voxels": 31548,
+      "alpha_core_voxels": 27451,
+      "cavity_roi_voxels": 10446,
+      "rim_voxels": 7931,
+      "id3_patch_voxels": 0,
+      "id3_in_alpha_core": 0,
+      "F_voxels_outside_U": null,
+      "component_voxels": [],
+      "component_complete": [],
+      "ce_pieces": [],
+      "contrast_pieces": [],
+      "contrast_shell_voxels_unordered": [],
+      "contrast_post": []
+    },
+    "contrast_post_tolerance": 1e-05,
+    "source": "card A0 table and text (Codex, 12/12/2026); F, core, ROI/rim, ID 3, component sizes and POST contrasts match EXP-2026-020's scores; K, F outside U and the shells were not checked before this run (C21-13); a difference is BLOCKED_INPUT_DRIFT"
+  },
+  "evaluation_021": {
+    "j0_mae_ratio_max": 1.05,
+    "absolute_cavity_max_L": 0.5,
+    "absolute_cavity_min_kappa": 0.3,
+    "drift_tolerance": 1e-09,
+    "rescore_tolerance": 1e-09,
+    "compose_tolerance": 1e-06,
+    "primary_per_variant": 6,
+    "rules": "card A2: the 020 readings and thresholds (inherited 'evaluation'), plus the J0 guard of J1/J2/J3/J4 (MAE <= 1.05 x J0's, same seed) and the absolute cavity gate on the final J images (L <= 0.5, kappa >= 0.30, ROI and rim >= 50 voxels); R is scored with the base guard only and is never selected; r3 (card A6.4): selection J0 -> J1 -> J2 -> J3 -> J4 (the simplest passing arm), the A5.3 recovery reading kept for J3, the separate J4 reading of item 5, the per-image decision table, the descriptive J1-J4 diagnostics and the card A6.5 tables (boundary, swaps, U/V), descriptive only, no new threshold; the r2 history table is descriptive and never part of the decision"
+  },
+  "trace": {
+    "steps": [1, 10, 25, 40, 50],
+    "outputs": "primary only: 7 variants x 2 cases x 3 seeds = 42 trajectories (C21-10)",
+    "stored": "per traced step: the real timestep, r0 the trajectory used, the softmax of the logits; float32 inside the output's npz",
+    "use": "descriptive only, computed after the outputs are locked; never used to select a checkpoint"
+  },
+  "compute": {
+    "deterministic_algorithms": true,
+    "deterministic_warn_only": true,
+    "cudnn_benchmark": false,
+    "cublas_workspace_config": ":4096:8",
+    "note": "the flags EXP-2026-020's phase CAPACITY ran with (skeleton_test_run.load_k1 and the 020 notebook): set before training even when no K1 is loaded; the trunk's trilinear upsampling has no deterministic CUDA backward (PyTorch warns and runs it), so GPU training is not bitwise reproducible; every flag is recorded in the lock"
+  },
+  "output": {
+    "drive_base": ["RHUH-GBM", "synthesis"],
+    "drive_run": ["EXP-2026-021"],
+    "expect_in_base": ["EXP-2026-001"]
+  },
+  "estimates": {
+    "label": "estimate, not a measurement",
+    "basis": "EXP-2026-021 r2 on an RTX PRO 6000 Blackwell (its phase records, one session): G 103 s, BASE 77 s (27 s + 51 s), CAPACITY 470 s for 6 variants and 60 outputs; r3 scales CAPACITY by 7/6 (about 548 s, 9-10 min), the other phases kept; the ranges add scoring, publication and Drive time. refiner_minutes_gpu is only used by the projection printed after the first regenerated base",
+    "minutes_with_cache": [12, 18],
+    "minutes_if_bases_regenerated": [22, 31],
+    "refiner_minutes_gpu": 10,
+    "outputs": "7 variants x 2 cases x 5 (noise, base) pairs = 70 outputs (42 primary)"
+  }
+}

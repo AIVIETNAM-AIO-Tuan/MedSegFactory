@@ -1,11 +1,13 @@
 """EXP-2026-021 command line (card ``experiments/registry/EXP-2026-021.md``, handoff ``docs/K1_JOINT_HANDOFF.md`` §4).
 
 Nothing here trains, samples or touches Drive; the GPU runs are the Colab notebooks
-``notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb`` (r1) and ``notebooks/RHUH_GBM_Colab_k1_021_r2.ipynb`` (r2, card A5).
-Run from the repository root, for example ``python -m scripts.run_k1_021 --check``.
+``notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb`` (r1), ``notebooks/RHUH_GBM_Colab_k1_021_r2.ipynb`` (r2, card A5) and
+``notebooks/RHUH_GBM_Colab_k1_021_r3.ipynb`` (r3, card A6). Run from the repository root, for example
+``python -m scripts.run_k1_021 --check``.
 
 ``--config`` names the revision: only the registered configs are accepted (``configs/experiments/EXP-2026-021.json``
-for r1, the default, and ``configs/experiments/EXP-2026-021-r2.json`` for r2); any other path is refused.
+for r1, the default, ``configs/experiments/EXP-2026-021-r2.json`` for r2 and ``configs/experiments/EXP-2026-021-r3.json``
+for r3); any other path is refused.
 
 - ``--check`` (default): validate the config strictly and print the plan (planned keys and counts).
 - ``--preflight [--config PATH]``: the config, EXP-2026-020's inherited config (LF SHA-256), the frozen parent
@@ -20,6 +22,9 @@ for r1, the default, and ``configs/experiments/EXP-2026-021-r2.json`` for r2); a
   writes nothing; exit 1 on a difference.
 - ``--j2-replication R1_FOLDER R2_FOLDER``: the descriptive J2 r1/r2 table of card A5.3 from two downloaded run
   folders (r1's scores checked against the SHA-256 in r2's config snapshot); writes nothing.
+- ``--r2-history R2_FOLDER R3_FOLDER``: the descriptive J2/J3 r2/r3 table of card A6.4 item 4 from two downloaded
+  run folders (r2's config, identity and scores checked against the parent in r3's config snapshot); an r2 folder
+  that does not verify prints MISSING_COMPARISON (card A6.6: never part of the decision); writes nothing.
 """
 import argparse
 import json
@@ -67,7 +72,7 @@ def preflight(repo_root, config=None):
     except Exception as error:  # noqa: BLE001 - reported with the other problems
         frozen = {}
         problems.append(f"frozen parent configs: {type(error).__name__}: {error}")
-    missing = [name for name in K.CODE if not (repo / "rhuh_synthesis" / name).is_file()]
+    missing = [name for name in K.code_files(cfg) if not (repo / "rhuh_synthesis" / name).is_file()]
     if missing:
         problems.append(f"code files missing from this checkout: {missing}")
     identity = K.build_identity(cfg, frozen, cfg["run_tag"], repo, K.parent_hashes(cfg))
@@ -106,6 +111,8 @@ def main():
     mode.add_argument("--rescore", metavar="RUN_FOLDER", help="recompute and compare the readings of a run folder")
     mode.add_argument("--j2-replication", nargs=2, metavar=("R1_FOLDER", "R2_FOLDER"),
                       help="the descriptive J2 r1/r2 table of card A5.3 from two downloaded run folders")
+    mode.add_argument("--r2-history", nargs=2, metavar=("R2_FOLDER", "R3_FOLDER"),
+                      help="the descriptive J2/J3 r2/r3 table of card A6.4 item 4 from two downloaded run folders")
     parser.add_argument("--repo-root", default=".", help="repository root holding configs/ (default: .)")
     parser.add_argument("--config", help=f"one of {sorted(K.CONFIGS.values())} (default r1's; no other path)")
     parser.add_argument("--data-root", help="phase G: the RHUH EXP-2026-001 folder (split/split.json inside)")
@@ -114,9 +121,13 @@ def main():
     parser.add_argument("--run-tag", help="phase G: the exact run tag (EXP-2026-021_...)")
     parser.add_argument("--resume", action="store_true", help="phase G: resume this exact run tag")
     parser.add_argument("--exp020-root", help="phase G: a local copy of EXP-2026-020's run folder (optional)")
+    parser.add_argument("--r2-root", help="phase G of r3: a local copy of r2's run folder (optional, never blocking)")
     args = parser.parse_args()
     if args.j2_replication:
         print(json.dumps(K.j2_replication_folders(*args.j2_replication), indent=1))
+        return
+    if args.r2_history:
+        print(json.dumps(K.history_r2_folders(*args.r2_history), indent=1))
         return
     if args.rescore:
         result = K.rescore_folder(Path(args.rescore))
@@ -142,7 +153,8 @@ def main():
             raise SystemExit(f"phase G needs {absent}")
         state = K.prepare_local(repo_root=args.repo_root, run_tag=args.run_tag, data_root=args.data_root,
                                 k1_record_path=args.k1_record, output_root=args.output, resume=args.resume,
-                                exp020_root=args.exp020_root, revision=revision_of(args.repo_root, args.config))
+                                exp020_root=args.exp020_root, revision=revision_of(args.repo_root, args.config),
+                                r2_root=args.r2_root)
         K.run_phase(state, "G")
         K.summarize(state)
         if state.blocked:

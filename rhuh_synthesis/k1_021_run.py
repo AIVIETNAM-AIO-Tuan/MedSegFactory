@@ -1,15 +1,19 @@
-"""EXP-2026-021 on Colab (card ``experiments/registry/EXP-2026-021.md``): package A, the five variants (r1) or six
-(r2, card A5: J3 = J2 with the shell mean of Lcontrast detached), with resume.
+"""EXP-2026-021 on Colab (card ``experiments/registry/EXP-2026-021.md``): package A, the five variants (r1), six
+(r2, card A5: J3 = J2 with the shell mean of Lcontrast detached) or seven (r3, card A6: J4 = J2 with half of the
+direct gradient through the shell mean), with resume.
 
 A revision is its registered config (``CONFIGS``: r1 is the default everywhere and reads exactly as before; r2 reads
-``configs/experiments/EXP-2026-021-r2.json``, version ``k1-021-component-loss-v2``, tag ``EXP-2026-021_capacity_r2``);
-the variants, their roles and the expected counts come from one table (``k1_021_revisions``). Scoring takes the
-revision from the run folder's own config snapshot.
+``configs/experiments/EXP-2026-021-r2.json``, version ``k1-021-component-loss-v2``, tag ``EXP-2026-021_capacity_r2``;
+r3 reads ``configs/experiments/EXP-2026-021-r3.json``, version ``k1-021-component-loss-v3``, tag
+``EXP-2026-021_capacity_r3``); the variants, their roles and the expected counts come from one table
+(``k1_021_revisions``). Scoring takes the revision from the run folder's own config snapshot. What a revision adds
+besides its variants is read from its features (``k1_021_revisions.features``), never from its name being "not r1".
 
-The notebooks ``notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb`` and ``..._r2.ipynb`` only call ``prepare``, ``run_phase``,
-``needs_models``, ``load_models``, ``summarize``, ``show`` and ``publish_pending`` (r2 also ``show_decision_table``
-and ``compare_with_r1``). The command line (``scripts/run_k1_021.py``) calls ``load_config``, ``plan``,
-``preflight``, ``prepare_local`` with ``run_phase(state, "G")``, ``rescore_folder`` and ``j2_replication_folders``.
+The notebooks ``notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb``, ``..._r2.ipynb`` and ``..._r3.ipynb`` only call
+``prepare``, ``run_phase``, ``needs_models``, ``load_models``, ``summarize``, ``show`` and ``publish_pending`` (r2 also
+``show_decision_table`` and ``compare_with_r1``; r3 ``show_decision_table``, ``show_a65`` and ``compare_with_r2``).
+The command line (``scripts/run_k1_021.py``) calls ``load_config``, ``plan``, ``preflight``, ``prepare_local`` with
+``run_phase(state, "G")``, ``rescore_folder``, ``j2_replication_folders`` and ``history_r2_folders``.
 
 Reused from EXP-2026-020 (``k1_joint_refine_run``), unchanged: phase G (the pilot patches, K1's lineage and soft
 cavity, the oracle scaffold, S, F, alpha, the guard regions, the reference components, the geometry lock), the K1 base
@@ -43,6 +47,8 @@ Drive order and final publication (Codex review of r2, 13/12/2026):
 - Phase G of every session checks that each file the committed journal lines owe is present, and stops before any
   GPU work otherwise; the copy of 020's scores is verified every time and restored from 020's run folder if missing.
 - ``prepare`` verifies r1's scores (r2) and needs a CUDA GPU, printing its type, before the run folder is touched.
+  r3 checks r2's config, identity and scores the same way, but a missing or different r2 folder is only recorded as
+  a missing comparison (card A6.6): the J2/J3 history table is descriptive and never stops or decides r3.
 - ``publish_pending`` lists the files the journal owes (not only what this runtime holds), fetches the missing ones,
   hashes them with an immutable snapshot of the journal (never the live journal), confirms every file by the server's
   MD5, then writes a separate receipt; it reports success only when that last upload went through.
@@ -71,9 +77,10 @@ from .manifest import file_sha256, write_once_json
 
 CONFIG = "configs/experiments/EXP-2026-021.json"  # r1, the default revision of every entry point (never changed)
 # Card A5.2: the only configs this runner reads, by revision; no other path is accepted.
-CONFIGS = {"r1": CONFIG, "r2": "configs/experiments/EXP-2026-021-r2.json"}
-# Registered exact run tags (card A5.2 item 1); r1 keeps its prefix rule but may not take a tag registered here.
-RUN_TAGS = {"r2": "EXP-2026-021_capacity_r2"}
+CONFIGS = {"r1": CONFIG, "r2": "configs/experiments/EXP-2026-021-r2.json",
+           "r3": "configs/experiments/EXP-2026-021-r3.json"}
+# Registered exact run tags (card A5.2 item 1, A6.6); r1 keeps its prefix rule but may not take a tag registered here.
+RUN_TAGS = {"r2": "EXP-2026-021_capacity_r2", "r3": "EXP-2026-021_capacity_r3"}
 VERSION = RV.VERSION_R1
 PHASES = ("G", "BASE", "CAPACITY")
 ALIASES = KR.ALIASES
@@ -110,10 +117,12 @@ EXPERIMENTS = {}
 @dataclass
 class Run021(KR.RefineRun):
     """One run's state: 020's fields plus the read-only 020 run, the local-mode flag, the selectors and the files
-    that wait for an upload."""
+    that wait for an upload; r2 the read-only r1 run, r3 the read-only r2 run (or why its history is missing)."""
 
     exp020: object = None
     r1_folder: object = None
+    r2_folder: object = None
+    r2_missing: object = None
     local: bool = False
     selectors: dict = field(default_factory=dict)
     sync_pending: set = field(default_factory=set)
@@ -200,6 +209,19 @@ EXPECTED_CASE = ("k_patch_voxels", "F_voxels", "alpha_core_voxels", "cavity_roi_
 
 
 R1_PARENT_KEYS = ("backend_sha", "drive_run", "run_tag", "version", "scores_file", "scores_sha256", "device", "role")
+R2_PARENT_KEYS = R1_PARENT_KEYS
+# Card A6.1 and A6.6: the r2 run whose scores r3's descriptive J2/J3 table reads (read only, never a control); r3's
+# config must name exactly this run.
+R2_PARENT = {"backend_sha": "6aaab7292f110e1cde5663bfcf89dc0dd891974f",
+             "drive_run": ["EXP-2026-021", "EXP-2026-021_capacity_r2"], "run_tag": "EXP-2026-021_capacity_r2",
+             "version": RV.VERSION_R2, "scores_file": "scores_session1.json",
+             "scores_sha256": "b5baf1ce6e7b0f15c570cce7986fc258e9a7689a6d0272d7bc5d4c785c1b474c",
+             "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}
+# What each revision's config holds besides the shared keys (the runner used to lump every revision after r1 into
+# r2's path): its parent runs (r2 reads r1's scores, r3 reads r2's) and its extra variant keys.
+PARENTS = {"r1": ("exp020",), "r2": ("exp020", "r1"), "r3": ("exp020", "r2")}
+VARIANT_EXTRA = {"r1": (), "r2": ("shell_gradient", "also_against"),
+                 "r3": ("shell_gradient", "also_against", "shell_gradient_factor")}
 
 
 def register_experiment(name, adapter):
@@ -276,7 +298,8 @@ def validate_raw(raw):
         raise ValueError(f"The EXP-2026-021 config differs from the card in: experiment, version or card "
                          f"(known versions {sorted(RV.REVISIONS)})")
     roles = RV.revision_spec(raw["version"])
-    second = roles["revision"] != "r1"
+    revision = roles["revision"]
+    parents = PARENTS[revision]
     tag, exact = str(raw["run_tag"]), RUN_TAGS.get(roles["revision"])
     if raw["run_prefix"] != "EXP-2026-021_" or not isinstance(raw["run_tag"], str) or not tag.startswith(
             raw["run_prefix"]):
@@ -298,8 +321,8 @@ def validate_raw(raw):
             p.append("inherit.from or inherit.sha256_lf")
         if tuple(i["blocks"]) != INHERITED or tuple(i["parent_blocks"]) != ("k1", "pilot", "dataset"):
             p.append("inherited blocks")
-    if _keys(p, raw["parent"], ("exp020", "r1") if second else ("exp020",), "$.parent"):
-        if second and _keys(p, raw["parent"]["r1"], R1_PARENT_KEYS, "$.parent.r1"):
+    if _keys(p, raw["parent"], parents, "$.parent"):
+        if "r1" in parents and _keys(p, raw["parent"]["r1"], R1_PARENT_KEYS, "$.parent.r1"):
             r1 = raw["parent"]["r1"]
             if not HEX40.fullmatch(str(r1["backend_sha"])) or not HEX64.fullmatch(str(r1["scores_sha256"])):
                 p.append("parent.r1 hashes")
@@ -309,6 +332,13 @@ def validate_raw(raw):
                 p.append("parent.r1 run (an r1 run folder, read only)")
             if not all(isinstance(r1[k], str) and r1[k] for k in ("scores_file", "device", "role")):
                 p.append("parent.r1 scores_file, device and role must be nonempty texts")
+        if "r2" in parents and _keys(p, raw["parent"]["r2"], R2_PARENT_KEYS, "$.parent.r2"):
+            r2 = raw["parent"]["r2"]
+            if {k: r2[k] for k in R2_PARENT} != R2_PARENT:
+                p.append("parent.r2 must be card A6.1's r2 run (backend, Drive run, tag, version, scores file and "
+                         "SHA-256, device), read only")
+            if not isinstance(r2["role"], str) or not r2["role"]:
+                p.append("parent.r2 role must be a nonempty text")
         e = raw["parent"]["exp020"]
         if _keys(p, e, ("backend_sha", "drive_run", "run_tag", "version", "scores_file", "scores_sha256", "device",
                         "base_units", "role"), "$.parent.exp020"):
@@ -320,7 +350,7 @@ def validate_raw(raw):
                 p.append("parent.exp020.base_units must be the integer 8")
     v = raw["variants"]
     variant_keys = ("order", "mode", "mask_loss", "image_loss", "candidates", "controls", "selection_order",
-                    "comparators", "start") + (("shell_gradient", "also_against") if second else ())
+                    "comparators", "start") + VARIANT_EXTRA[revision]
     if _keys(p, v, variant_keys, "$.variants"):
         if not isinstance(v["order"], list) or tuple(v["order"]) != roles["order"] or v["mode"] != RV.modes(
                 raw["version"]):
@@ -336,10 +366,16 @@ def validate_raw(raw):
             p.append("variants image_loss (one text per variant, in order)")
         elif v["image_loss"] != RV.image_losses(raw["version"]):  # word for word (Codex review of r2)
             p.append("variants image_loss: each variant's text must be the revision table's")
-        if second and v["shell_gradient"] != roles["shell_gradient"]:
+        if revision == "r2" and v["shell_gradient"] != roles["shell_gradient"]:
             p.append("variants shell_gradient: J2 kept and J3 detached, nothing else (card A5.1)")
-        if second and v["also_against"] != roles["also_against"]:
+        if revision == "r2" and v["also_against"] != roles["also_against"]:
             p.append("variants also_against (card A5.2 item 2: J3 against J1 reported)")
+        if revision == "r3":
+            if v["shell_gradient"] != roles["shell_gradient"]:
+                p.append("variants shell_gradient: J2 kept, J3 detached and J4 half, nothing else (card A6.3)")
+            if v["also_against"] != roles["also_against"]:
+                p.append("variants also_against (card A6.3: J3 against J1 and J4 against J2 reported)")
+            p += factor_problems(v["shell_gradient_factor"], roles)
     loss = raw["loss"]
     if _keys(p, loss, ("piece_weight", "contrast_weight", "ce0", "cebal", "mse", "contrast", "ce_pieces",
                        "contrast_pieces", "both_off"), "$.loss") and (
@@ -404,6 +440,29 @@ def validate_raw(raw):
     return raw
 
 
+def factor_problems(factors, roles):
+    """r3 on (card A6.3): the number g of each variant with Lcontrast, exactly the revision table's; each a finite
+    number in [0, 1] (never a bool, NaN or Inf) that agrees with the variant's detach flag; no free, extra or missing
+    g."""
+    expected = roles["shell_gradient_factor"]
+    if not isinstance(factors, dict) or set(factors) != set(expected):
+        return [f"variants shell_gradient_factor: one g for each of {sorted(expected)}, nothing else"]
+    out = []
+    for variant in expected:
+        g = factors[variant]
+        if not _is_number(g):
+            out.append(f"variants shell_gradient_factor.{variant} must be a finite number (not a bool)")
+            continue
+        try:
+            CL.shell_factor(RV.VARIANT_TABLE[variant]["detach_shell"], g)
+        except (TypeError, ValueError) as error:
+            out.append(f"variants shell_gradient_factor.{variant}: {error}")
+            continue
+        if float(g) != float(expected[variant]):
+            out.append(f"variants shell_gradient_factor.{variant} must be {expected[variant]} (card A6.3: no free g)")
+    return out
+
+
 def effective_config(raw, cfg020):
     """The config the run uses: the 021 file with the inherited 020 blocks copied verbatim."""
     cfg = copy.deepcopy(raw)
@@ -415,7 +474,8 @@ def effective_config(raw, cfg020):
 
 
 def config_path(revision="r1"):
-    """The registered config of a revision (``r1`` or ``r2``); any other name is refused (card A5.2: no free path)."""
+    """The registered config of a revision (``r1``, ``r2`` or ``r3``); any other name is refused (card A5.2: no free
+    path)."""
     if not isinstance(revision, str) or revision not in CONFIGS:
         raise ValueError(f"unknown EXP-2026-021 revision {revision!r}: one of {sorted(CONFIGS)}")
     return CONFIGS[revision]
@@ -459,8 +519,17 @@ def spec_of(cfg, variant):
     adapter = adapter_of(cfg)
     if adapter is not None:
         return adapter.spec_of(cfg, variant)
-    return CL.variant_spec(variant, piece_weight=cfg["loss"]["piece_weight"],
+    spec = CL.variant_spec(variant, piece_weight=cfg["loss"]["piece_weight"],
                            contrast_weight=cfg["loss"]["contrast_weight"], version=cfg["version"])
+    roles = revision_roles(cfg)
+    if "shell_gradient_factor" in roles:  # r3 on: the config's g of each variant must be the spec's (card A6.3)
+        stated = cfg["variants"].get("shell_gradient_factor")
+        problems = ["the config states no shell_gradient_factor"] if stated is None else factor_problems(stated, roles)
+        if not problems and spec["shell_gradient"] is not None and float(stated[variant]) != spec["shell_gradient"]:
+            problems.append(f"{variant}: the config's g differs from the spec's")
+        if problems:
+            raise ValueError(f"{variant}: the config and the revision table disagree on the shell gradient: {problems}")
+    return spec
 
 
 def code_files(cfg):
@@ -500,8 +569,8 @@ def plan_counts(cfg):
 
 
 def check_plan_counts(cfg):
-    """The derived counts against the revision's expected ones (r1 74/50/30/58/5, r2 85/60/36/68/6), only for the
-    card's own pairs and seeds; a toy config with other pairs is not checked."""
+    """The derived counts against the revision's expected ones (r1 74/50/30/58/5, r2 85/60/36/68/6, r3
+    96/70/42/78/7), only for the card's own pairs and seeds; a toy config with other pairs is not checked."""
     counts, expected = plan_counts(cfg), revision_roles(cfg)["counts"]
     standard = (output_pairs(cfg) == [(11, 11), (22, 22), (33, 33), (44, 44), (11, 44)]
                 and all_seeds(cfg) == [11, 22, 33, 44])
@@ -736,7 +805,7 @@ def _on_drive(state, name):
 
 
 def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record, k1_drive, exp020, grid,
-              resume=False, say=print, hardware=None, local=False, r1_folder=None):
+              resume=False, say=print, hardware=None, local=False, r1_folder=None, r2_folder=None, r2_missing=None):
     """The run state with its identity, plan, index and session file. A new run refuses an output with files; a
     resumed one fetches the identity and index and refuses another identity (another revision, config, tag or code)."""
     validate_run_tag(cfg, run_tag)
@@ -748,7 +817,7 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record
     state = Run021(cfg=cfg, frozen=frozen, run_tag=run_tag, output=output, drive=drive, repo=Path(repo),
                    identity=identity, data_root=Path(data_root), k1_record=k1_record, k1_drive=k1_drive,
                    grid=dict(grid), say=say, resumed=bool(resume), hardware=dict(hardware or {}), exp020=exp020,
-                   local=bool(local), r1_folder=r1_folder)
+                   local=bool(local), r1_folder=r1_folder, r2_folder=r2_folder, r2_missing=r2_missing)
     files = []
     if resume:
         stored = json.loads(R._local(state, "identity.json").read_text(encoding="utf-8"))
@@ -759,9 +828,12 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record
         state.completed = read_index(output / INDEX)
         state.session = 1 + sum(1 for kind, _ in state.completed if kind == "session")
     else:
-        files.append(write_once_json(output / "config.json", {cfg["experiment"]: cfg, "frozen": frozen})[0])
-        files.append(write_once_json(output / "identity.json", identity)[0])
-        files.append(write_once_json(output / "plan.json", plan(cfg, identity))[0])
+        # The SHA-256 sidecars go out with their files (FIXED_FILES owes them): a runtime lost before the first full
+        # sync would otherwise leave them nowhere, and publish_pending could never confirm the run.
+        for name, value in (("config.json", {cfg["experiment"]: cfg, "frozen": frozen}), ("identity.json", identity),
+                            ("plan.json", plan(cfg, identity))):
+            path = write_once_json(output / name, value)[0]
+            files += [path, path.with_name(f"{path.name}.sha256")]
     session = {"session": state.session, "resumed": state.resumed, "hardware": state.hardware, "mode": identity["mode"],
                "environment": KR.environment(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     relative = _unique(state, f"sessions/session_{state.session}.json")
@@ -839,6 +911,18 @@ def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive
                                   expect_in_base=expect, inventory=inventory)
         r1_scores(cfg, r1_folder.fetch)  # Codex review of r2: checked before the run folder is touched
         say("  r1's scores match the SHA-256 the r2 config pins")
+    r2_folder, r2_missing = None, None
+    if "r2" in parent:  # card A6.6: a missing or wrong r2 history never blocks r3; the table is then not made
+        say("Parent (read only): EXP-2026-021 r2's run folder (its scores, for the descriptive J2/J3 table only)")
+        try:
+            r2_folder = DriveRun.open(api, base, tuple(parent["r2"]["drive_run"]), local_root / "_r2_read_only",
+                                      expect_in_base=expect, inventory=inventory)
+            r2_scores(cfg, r2_folder.fetch)
+            say("  r2's scores match the SHA-256, tag, version and backend the r3 config pins")
+        except Exception as error:  # noqa: BLE001 - descriptive only: recorded as a missing comparison
+            r2_folder, r2_missing = None, redact(f"{type(error).__name__}: {error}")[:300]
+            say(f"  MISSING_COMPARISON: r2's scores cannot be used ({r2_missing}); the run goes on without the "
+                "J2/J3 history table (never part of the decision)")
     hardware = check_gpu(cfg, say)  # Codex review of r2: a CUDA GPU and its type, before the run folder
     data_root = Path(drive_rhuh) / "synthesis" / "EXP-2026-001"
     if not (data_root / "split" / "split.json").is_file():
@@ -850,7 +934,8 @@ def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive
     return new_state(cfg=cfg, frozen=frozen, run_tag=run_tag, output=local_root / run_tag, drive=drive, repo=repo,
                      data_root=data_root, k1_record=k1_record, k1_drive=k1, exp020=exp020,
                      grid={"crop_mm": representation["crop_mm"], "out_px": representation["out_px"]},
-                     resume=resume, say=say, hardware=hardware, r1_folder=r1_folder)
+                     resume=resume, say=say, hardware=hardware, r1_folder=r1_folder, r2_folder=r2_folder,
+                     r2_missing=r2_missing)
 
 
 def check_gpu(cfg, say=print):
@@ -869,11 +954,12 @@ def check_gpu(cfg, say=print):
 
 
 def prepare_local(*, repo_root, run_tag, data_root, k1_record_path, output_root, resume=False, exp020_root=None,
-                  say=print, revision="r1", r1_root=None, config=None):
+                  say=print, revision="r1", r1_root=None, config=None, r2_root=None):
     """The declared local mode for phase G on a machine holding the data: no Drive, LOCAL_VERIFIED only. Without
     ``exp020_root`` (a local copy of 020's run folder with its lock) the comparison with 020's geometry lock is
     NOT_CHECKED_LOCAL; the Colab run always makes it. ``config``: another experiment's loaded config
-    (``config_for``)."""
+    (``config_for``). r3: ``r2_root``, a local copy of r2's run folder for the history table (checked; never
+    blocking)."""
     repo = Path(repo_root).resolve()
     cfg = config_for(repo, revision, config)
     frozen = R.load_frozen(repo, cfg)
@@ -884,12 +970,29 @@ def prepare_local(*, repo_root, run_tag, data_root, k1_record_path, output_root,
         raise FileNotFoundError("data_root must be the RHUH EXP-2026-001 folder (split/split.json)")
     output = Path(output_root).resolve() / run_tag
     representation = frozen["EXP-2026-001"]["representation"]
+    r2_folder, r2_missing = None, None
+    if "r2" in cfg["parent"]:
+        r2_folder, r2_missing = _open_r2_local(cfg, r2_root)
     return new_state(cfg=cfg, frozen=frozen, run_tag=run_tag, output=output, drive=LocalStore(output), repo=repo,
                      data_root=data_root, k1_record=k1_record, k1_drive=None,
                      exp020=None if exp020_root is None else LocalFolder(exp020_root),
                      grid={"crop_mm": representation["crop_mm"], "out_px": representation["out_px"]},
                      resume=resume, say=say, hardware={"device": "cpu", "total_gib": None}, local=True,
-                     r1_folder=None if r1_root is None else LocalFolder(r1_root))
+                     r1_folder=None if r1_root is None else LocalFolder(r1_root), r2_folder=r2_folder,
+                     r2_missing=r2_missing)
+
+
+def _open_r2_local(cfg, r2_root):
+    """``(folder, None)`` for a local copy of r2's run folder whose scores ``r2_scores`` accepts, else ``(None,
+    why)``: the history table is then missing (card A6.6), never a stop."""
+    if r2_root is None:
+        return None, "no local copy of r2's run folder was given"
+    folder = LocalFolder(r2_root)
+    try:
+        r2_scores(cfg, folder.fetch)
+    except Exception as error:  # noqa: BLE001 - descriptive only: recorded as a missing comparison
+        return None, redact(f"{type(error).__name__}: {error}")[:300]
+    return folder, None
 
 
 def publish(state, paths):
@@ -1411,7 +1514,8 @@ def base_figure(state):
                     ax.contour(np.asarray(mask)[z], levels=[0.5], colors=colour, linewidths=0.6)
             ax.set_title(f"{alias} base seed {seed}" + (" (descr.)" if seed == seeds[-1] else ""), fontsize=9)
             ax.set_axis_off()
-    fig.suptitle(f"EXP-2026-021: K1 base (generated), f window {window}; white F, yellow K_oracle", fontsize=10)
+    fig.suptitle(f"{state.cfg['experiment']}: K1 base (generated), f window {window}; white F, yellow K_oracle",
+                 fontsize=10)
     fig.tight_layout()
     path = KR._save_figure(state, fig, "base_generated")
     plt.close(fig)
@@ -1918,10 +2022,12 @@ def score_folder(root, *, fetch=None):
     rows, traces, descriptive = [], {}, {"outputs": [], "swapped": {}, "base_dependence": {}}
     images, cases = {}, {}  # the A5.3 diagnostics: the diagnosed variants' primary images and each case's masks
     a65 = {}  # card A6.5 (r3, EXP-2026-025): the tables of each variant and case, from the saved arrays
+    records = {}  # each case's record (r3: the J4 reading names P1's pieces from it, card A6.4 item 5)
     for alias in ALIASES:
         meta = lock["cases"][alias]
         g = _npz_at(fetch, meta["npz"])
         record = _json_at(fetch, meta["record"])
+        records[alias] = record
         if KG.arrays_sha256(g) != meta["arrays_sha256"]:
             problems.append(f"{alias}: the saved geometry differs from the lock")
         start, shape = record["patch_start_zyx"], record["patch_shape_zyx"]
@@ -2013,8 +2119,11 @@ def score_folder(root, *, fetch=None):
         flags.append("CROSS_DEVICE")
     if source == "REGENERATE":
         flags.append("BASES_REGENERATED")
+    pieces = None
+    if "j4_reading" in features:  # the 41- and 3-voxel P1 pieces, from the record checked against the config
+        pieces = KM21.j4_pieces(records["P1"], cfg["inputs_expected"]["P1"])
     decision = KM21.run_reading(rows, rows020, rule, rule021, blocked="; ".join(problems) if problems else None,
-                                cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles)
+                                cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles, pieces=pieces)
     decision["devices"] = devices
     decision["base_source"] = source
     if adapter is not None:  # the experiment's own readings (EXP-2026-025: its card's decision table)
@@ -2192,6 +2301,8 @@ def report_record(cfg, index, decision, *, sync_pending=(), confirmed=()):
            "drift": (decision.get("drift") or {}).get("status"), "metrics": metrics}
     if RV.features(roles):
         out.update(revision=roles["revision"], recovery=(decision.get("recovery") or {}).get("status"))
+    if "j4_reading" in RV.features(roles):  # r3: card A6.4 item 5, apart from the A2 selection
+        out["j4_reading"] = (decision.get("j4_reading") or {}).get("status")
     return out
 
 
@@ -2237,7 +2348,7 @@ def write_output_figures(state, result):
                 if case["edit"][z].any():
                     ax.contour(case["edit"][z], levels=[0.5], colors="white", linewidths=0.5)
                 ax.set_title(f"{name} s{seed}", fontsize=8)
-        fig.suptitle(f"EXP-2026-021 {alias}: generated images and labels (yellow ID 1, blue ID 2, pink ID 3), white F; "
+        fig.suptitle(f"{state.cfg['experiment']} {alias}: generated images and labels (yellow ID 1, blue ID 2, pink ID 3), white F; "
                      f"{result['decision']['decision']}", fontsize=9)
         fig.tight_layout()
         paths.append(KR._save_figure(state, fig, f"{alias}_outputs_generated"))
@@ -2256,8 +2367,16 @@ def write_output_figures(state, result):
         fig.tight_layout()
         paths.append(KR._save_figure(state, fig, f"{alias}_references_real"))
         plt.close(fig)
-    if "diagnostics" in RV.features(revision_roles(state.cfg)):
+    features = RV.features(revision_roles(state.cfg))
+    if "diagnostics" in features:
         paths += write_slice_figures(state, result)
+    if "a65" in features:  # r3: the A6.5a trace figures; display only, the decision is already committed
+        try:
+            paths += write_trace_figures(state)
+        except Exception as error:  # noqa: BLE001 - a failing figure never fails the committed decision
+            R._done(state, "display", "trace_figures", None, "DISPLAY_ERROR",
+                    error=redact(f"{type(error).__name__}: {error}")[:200])
+            state.say(f"Trace figures not drawn ({redact(error)[:200]}); the decision and scores are not affected")
     for path in paths:
         R._done(state, "figure", Path(path).stem, R._rel(state, path), "COMPLETE")
     return paths
@@ -2317,10 +2436,76 @@ def write_slice_figures(state, result):
                                 ax.contour(geometry["edit"][z], levels=[0.5], colors="white", linewidths=0.5)
                         value = kappa.get((name, alias, seed))
                         ax.set_title(f"{name} s{seed}" + ("" if value is None else f" kappa {value:.3f}"), fontsize=8)
-                fig.suptitle(f"EXP-2026-021 r2 {alias} {tag} z={z} ({kind}; window f {window}, same for every arm); "
-                             "generated images only", fontsize=9)
+                fig.suptitle(f"{state.cfg['experiment']} {revision_roles(state.cfg).get('revision', '')} {alias} {tag} "
+                             f"z={z} ({kind}; window f {window}, same for every arm); generated images only",
+                             fontsize=9)
                 fig.tight_layout()
                 paths.append(KR._save_figure(state, fig, f"{alias}_{tag}_z{z:02d}_{kind}"))
+                plt.close(fig)
+    return paths
+
+
+def write_trace_figures(state):
+    """r3, card A6.5a: the trace of P1's primary outputs at steps 25, 40 and 50 for each diagnosed variant, on the
+    slices through the eligible pieces (``slice_points``): one grey figure (X_t = B + alpha r0_t in F, B outside) and
+    one separate overlay figure (the argmax of the traced class probabilities in F, the scaffold outside), rows the
+    steps, columns the primary seeds, the same window and slice for every panel. Generated images only; saved in the
+    run folder's figures (display only, never read by a decision)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+
+    from . import k1_021_a65 as KA65
+
+    roles = revision_roles(state.cfg)
+    window, seeds = state.cfg["evaluation"]["window_f"], state.cfg["sampling"]["seeds"]
+    colours = ListedColormap([(0, 0, 0, 0), (1.0, 0.85, 0.1, 0.55), (0.2, 0.6, 1.0, 0.55), (1.0, 0.2, 0.6, 0.8)])
+    meta = _entry_json(state, "lock", "geometry")["cases"]["P1"]
+    with np.load(R._local(state, meta["npz"])) as data:
+        geometry = {name: data[name] for name in ("components", "cavity", "edit", "alpha", "scaffold")}
+    record = json.loads(R._local(state, meta["record"]).read_text(encoding="utf-8"))
+    edit = np.asarray(geometry["edit"], bool)
+    points = [(tag, z) for tag, z in slice_points(record, geometry) if tag.startswith("piece")]
+    paths = []
+    for variant in RV.diagnostics_of(roles)["variants"]:
+        panels = {}
+        for seed in seeds:
+            key = output_key(variant, "P1", seed, seed)
+            if not R._complete(state, "output", key):
+                continue
+            base = KR.load_base(state, "P1", seed)
+            with np.load(R._local(state, _entry_json(state, "output", key)["file"])) as data:
+                steps = [int(s) for s in data["trace_steps"].ravel().tolist()]
+                for step in KA65.TRACE_STEPS:
+                    i = steps.index(step)
+                    image = np.where(edit, base + geometry["alpha"] * data["trace_residual"][i], base)
+                    labels = np.where(edit, np.argmax(data["trace_mask_probs"][i], axis=0), geometry["scaffold"])
+                    panels[(seed, step)] = (image, labels)
+        for tag, z in points:
+            for kind in ("grey", "overlay"):
+                fig, axes = plt.subplots(len(KA65.TRACE_STEPS), len(seeds),
+                                         figsize=(2.8 * len(seeds), 2.7 * len(KA65.TRACE_STEPS)), squeeze=False)
+                for col, seed in enumerate(seeds):
+                    for row, step in enumerate(KA65.TRACE_STEPS):
+                        ax = axes[row, col]
+                        ax.set_axis_off()
+                        if (seed, step) not in panels:
+                            ax.set_title(f"{variant} s{seed} step {step} (missing)", fontsize=8)
+                            continue
+                        image, labels = panels[(seed, step)]
+                        ax.imshow(KR._f_window(image[z], record["level"], window), cmap="gray", vmin=0, vmax=1)
+                        if kind == "overlay":
+                            ax.imshow(np.asarray(labels[z]), cmap=colours, vmin=0, vmax=3, interpolation="nearest")
+                            if edit[z].any():
+                                ax.contour(edit[z], levels=[0.5], colors="white", linewidths=0.5)
+                        ax.set_title(f"{variant} s{seed} step {step}", fontsize=8)
+                fig.suptitle(f"{state.cfg['experiment']} {roles.get('revision', '')} P1 trace {variant} {tag} z={z} "
+                             f"({kind}; window f {window}, same for every panel); step 50 decides; generated only",
+                             fontsize=9)
+                fig.tight_layout()
+                paths.append(KR._save_figure(state, fig, f"P1_trace_{variant}_{tag}_z{z:02d}_{kind}"))
                 plt.close(fig)
     return paths
 
@@ -2341,6 +2526,12 @@ def report_text(summary, rows):
         lines.append(f"- {variant} ({reading.get('role')}): decision {reading.get('decision')}, rule's label "
                      f"{reading.get('classification')}; P1 labels {reading.get('positive_label_pass')}, P1 image "
                      f"{reading.get('positive_image_pass')}, N1 {reading.get('negative_pass')}")
+    if "j4_reading" in decision:  # r3: the two separate readings after A2 (card A6.4 items 4 and 5)
+        j4, recovery = decision["j4_reading"] or {}, decision.get("recovery") or {}
+        lines += ["", (f"- J4 reading (card A6.4 item 5, apart from the A2 selection): {j4.get('status')}: "
+                       f"{j4.get('reason')}"),
+                  (f"- recovery reading of J3 (card A5.3, kept as it is): {recovery.get('status')}: "
+                   f"{recovery.get('reason')}")]
     if rows:
         lines += ["", ("| variant | case | seed | outside F exact | MAE / base | P1 ID3 Dice | P1 image | N1 ID3 voxels |"
                        " abs. cavity |"), "|---|---|---|---|---|---|---|---|---|"]
@@ -2455,8 +2646,67 @@ def show_decision_table(state):
     recovery = decision.get("recovery")
     if recovery is not None:
         state.say(f"Recovery (card A5.3): {recovery['status']} - {recovery.get('reason')}")
+    j4 = decision.get("j4_reading")
+    if j4 is not None:
+        state.say(f"J4 reading (card A6.4 item 5, apart from the A2 selection): {j4['status']} - {j4.get('reason')}")
     state.say(f"Decision {decision['decision']}; selection {decision.get('selection')}; next: {decision.get('next')}")
     return lines
+
+
+def a65_view(state):
+    """r3 (card A6.5, A6.4 item 5): the stored A6.5 tables, scores and decision as display tables
+    (``k1_021_a65.display_tables``) with the A2 decision, the J4 reading and J3's recovery reading. ``{}`` before the
+    decision exists; None for a revision without A6.5. Reads the committed files only; writes nothing."""
+    from . import k1_021_a65 as KA65
+
+    roles = revision_roles(state.cfg)
+    if "a65" not in RV.features(roles):
+        return None
+    entry = state.completed.get(("decision", "capacity"))
+    if entry is None or entry.get("status") != "COMPLETE":
+        return {}
+    decision = json.loads(R._local(state, entry["path"]).read_text(encoding="utf-8"))
+    rows = json.loads(R._local(state, entry["scores"]).read_text(encoding="utf-8"))
+    diagnostics = (json.loads(R._local(state, entry["diagnostics"]).read_text(encoding="utf-8"))
+                   if entry.get("diagnostics") else {})
+    view = KA65.display_tables(diagnostics.get("a65"), rows, decision, rule=state.cfg["evaluation"],
+                               rule021=state.cfg["evaluation_021"], roles=roles)
+    view.update(decision={k: decision.get(k) for k in ("decision", "selection", "next", "reason")},
+                j4_reading=decision.get("j4_reading"), recovery=decision.get("recovery"))
+    return view
+
+
+def show_a65(state):
+    """Notebook: ``a65_view`` as tables (pandas when present): per case and seed kappa, L, D and their gates, the
+    denominators, the false positives by band and class, the swaps, U/V and NA; then the A6.5 technical errors, the A2
+    decision, the separate J4 reading and J3's recovery reading. Display only; nothing is written."""
+    view = a65_view(state)
+    if view is None:
+        state.say("This revision has no A6.5 tables")
+        return None
+    if not view:
+        state.say("No decision yet: run phase CAPACITY first")
+        return view
+    try:
+        import pandas as pd
+        from IPython.display import display
+
+        for name in ("images", "swaps", "uv"):
+            if view[name]:
+                display(pd.DataFrame(view[name]))
+    except ImportError:
+        for name in ("images", "swaps", "uv"):
+            for line in view[name]:
+                state.say(" | ".join(f"{k} {KR._short(v, 4) if isinstance(v, float) else v}" for k, v in
+                                     line.items()))
+    state.say(f"Denominators: {view['denominators']}")
+    state.say(f"A6.5 tables: {view['status']}" + (f"; technical errors {view['problems'][:5]}" if view["problems"]
+                                                  else "; no technical error"))
+    decision, j4, recovery = view["decision"], view.get("j4_reading") or {}, view.get("recovery") or {}
+    state.say(f"A2 decision {decision['decision']}; selection {decision['selection']}; next: {decision['next']}")
+    state.say(f"J4 reading (card A6.4 item 5, apart from the A2 selection): {j4.get('status')} - {j4.get('reason')}")
+    state.say(f"Recovery reading of J3 (card A5.3): {recovery.get('status')} - {recovery.get('reason')}")
+    return view
 
 
 def r1_scores(cfg, fetch):
@@ -2520,6 +2770,89 @@ def j2_replication_folders(r1_root, r2_root):
         raise ValueError("the r2 folder has no decision")
     rows_r2 = json.loads((r2_root / entry["scores"]).read_text(encoding="utf-8"))
     return KM21.j2_replication(rows_r1, rows_r2)
+
+
+def r2_scores(cfg, fetch):
+    """r3 (card A6.1, A6.6): r2's stored scores for the descriptive J2/J3 table, read through ``fetch`` (read only)
+    after checking the r2 folder's own config snapshot (tag, version), its identity (tag, version, backend commit) and
+    the scores' SHA-256 against the r3 config's parent (``R2_PARENT``). Never a control, never part of the decision;
+    any difference raises, and the caller records a missing comparison instead of a table."""
+    parent = cfg["parent"].get("r2")
+    if parent is None:
+        raise ValueError("only r3 compares its J2 and J3 with r2's")
+    snapshot = snapshot_config(json.loads(Path(fetch("config.json")).read_text(encoding="utf-8")))
+    if (snapshot.get("run_tag"), snapshot.get("version")) != (parent["run_tag"], parent["version"]):
+        raise ValueError("the r2 folder's config names another run tag or version than the r3 config pins")
+    identity = json.loads(Path(fetch("identity.json")).read_text(encoding="utf-8"))
+    if (identity.get("run_tag"), identity.get("version"), identity.get("git_sha")) != (
+            parent["run_tag"], parent["version"], parent["backend_sha"]):
+        raise ValueError("the r2 folder's identity names another run tag, version or backend than the r3 config pins")
+    path = fetch(parent["scores_file"])
+    if file_sha256(path) != parent["scores_sha256"]:
+        raise ValueError("r2's scores differ from the SHA-256 the r3 config pins")
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def compare_with_r2(state):
+    """r3 (card A6.4 item 4, A6.6): J2 and J3 of r2 and r3 side by side, written once as a comparison record (not a
+    planned unit; descriptive only, never part of A2). Needs r3's decision and r2's run folder (read only, opened and
+    checked by ``prepare``). Without a usable r2 folder the record says MISSING_COMPARISON with the reason and no
+    table exists (the run's own files and decision are not affected)."""
+    if "r2" not in state.cfg["parent"]:
+        raise ValueError("only r3 compares its J2 and J3 with r2's")
+    entry = state.completed.get(("decision", "capacity"))
+    if entry is None or entry.get("status") != "COMPLETE":
+        state.say("No r3 decision yet: run phase CAPACITY first")
+        return None
+    key = f"history_r2_session{state.session}"
+    try:
+        if state.r2_folder is None:
+            raise LookupError(state.r2_missing or "r2's run folder is not open in this session")
+        rows_r2 = r2_scores(state.cfg, state.r2_folder.fetch)
+        rows_r3 = json.loads(R._local(state, entry["scores"]).read_text(encoding="utf-8"))
+        table = {**KM21.history_replication(rows_r2, rows_r3), "r2_run": state.cfg["parent"]["r2"]["run_tag"],
+                 "r2_scores_sha256": state.cfg["parent"]["r2"]["scores_sha256"], "r3_scores": entry["scores"]}
+    except Exception as error:  # noqa: BLE001 - descriptive only: never in the way of the run's own publication
+        message = "MISSING_COMPARISON: " + redact(f"{type(error).__name__}: {error}")[:300]
+        relative = _unique(state, f"comparisons/history_r2_vs_r3_session{state.session}_missing.json")
+        path = R._write_json(state, relative, {
+            "status": "MISSING_COMPARISON", "error": message, "session": state.session,
+            "note": "card A6.6: the J2/J3 history table is not made and not used; the decision is not affected"})
+        R._done(state, "comparison", key, relative, "FAILED", error=message[:300])
+        publish(state, [path])
+        state.say(f"J2/J3 history table not built ({message}); the run's own files are not affected: run "
+                  "publish_pending")
+        return {"status": "MISSING_COMPARISON", "error": message}
+    relative = _unique(state, f"comparisons/history_r2_vs_r3_session{state.session}.json")
+    path = R._write_json(state, relative, table)
+    R._done(state, "comparison", key, relative, "COMPLETE")
+    publish(state, [path])
+    for variant, part in table["variants"].items():
+        for image in part["images"]:
+            if image.get("status") == "OK":
+                state.say(f"  {variant} {image['alias']} s{image['seed']}: kappa r2 "
+                          f"{KR._short(image['kappa']['r2'], 4)} -> r3 {KR._short(image['kappa']['r3'], 4)}; cavity "
+                          f"{image['cavity_absolute']['r2']} -> {image['cavity_absolute']['r3']}")
+    return table
+
+
+def history_r2_folders(r2_root, r3_root):
+    """CPU: the J2/J3 history table from a downloaded r2 folder and a downloaded r3 folder (r2's scores checked by
+    ``r2_scores`` against the parent pinned in r3's config snapshot). Writes nothing. An r2 folder that does not verify
+    gives ``{"status": "MISSING_COMPARISON", "reason"}`` (card A6.6), never an error of r3."""
+    r2_root, r3_root = Path(r2_root), Path(r3_root)
+    cfg = snapshot_config(json.loads((r3_root / "config.json").read_text(encoding="utf-8")))
+    if cfg.get("version") != RV.VERSION_R3 or "r2" not in cfg.get("parent", {}):
+        raise ValueError("the second folder is not an r3 run (its config is not version 3 with an r2 parent)")
+    entry = read_index(r3_root / INDEX).get(("decision", "capacity"))
+    if entry is None:
+        raise ValueError("the r3 folder has no decision")
+    rows_r3 = json.loads((r3_root / entry["scores"]).read_text(encoding="utf-8"))
+    try:
+        rows_r2 = r2_scores(cfg, lambda relative: r2_root / relative)
+    except (OSError, ValueError, KeyError) as error:
+        return {"status": "MISSING_COMPARISON", "reason": redact(f"{type(error).__name__}: {error}")[:300]}
+    return KM21.history_replication(rows_r2, rows_r3)
 
 
 def publish_pending(state):

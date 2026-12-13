@@ -348,10 +348,12 @@ def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9):
 # ------------------------------------------------------------------------------------------------- run ----
 
 def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None, cache_reused=None, flags=(),
-                roles=None):
+                roles=None, pieces=None):
     """Every variant's label, the drift check, the comparisons with R and the selection J0 -> J1 -> J2 (r2: -> J3,
-    and the recovery reading of card A5.3). r1's reading is unchanged (no r2 key is added for r1). What a table adds
-    is read from its features (``RV.features``): any feature adds the revision's name, "recovery" the A5.3 reading."""
+    and the recovery reading of card A5.3; r3: -> J4 and the J4 reading of card A6.4 item 5). r1's reading is
+    unchanged (no r2 key is added for r1). What a table adds is read from its features (``RV.features``): any feature
+    adds the revision's name, "recovery" the A5.3 reading, "j4_reading" the separate J4 reading, which needs the P1
+    pieces it names (``pieces``, from ``j4_pieces``; without them it is NOT_EVALUATED)."""
     roles = _roles(roles)
     order, candidates, features = roles["order"], roles["candidates"], RV.features(roles)
     scope = ("two TRAIN cases, oracle scaffold and oracle support S: capacity only; no PROMOTE, no generalization, "
@@ -366,6 +368,10 @@ def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None
         if "recovery" in features:
             out["recovery"] = {"status": "NOT_EVALUATED", "classification": None,
                                "reason": f"the run is {label} before any variant reading"}
+        if "j4_reading" in features:
+            out["j4_reading"] = {"status": "NOT_EVALUATED", "classification": None,
+                                 "reason": f"the run is {label} before any variant reading", "rule": J4_RULE,
+                                 "a2_selection": None, "selection_note": None}
         return out
     readings = {v: variant_reading(rows, v, rule021, roles) for v in order}
     technical = [f"{v}: {r['reason']}" for v, r in readings.items() if r["classification"] == "BLOCKED"]
@@ -397,15 +403,23 @@ def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None
     if not blocked:
         selection = next((v for v in candidates if variants[v]["decision"] == "JOINT_CAPACITY_ONLY"), None)
     notes = []
-    if selection in ("J2", "J3"):
+    contrast_arm = selection in roles.get("shell_gradient", {}) or RV.VARIANT_TABLE.get(selection, {}).get("contrast")
+    if contrast_arm and "J1" in readings and "J0" in readings:  # r1: J2; r2: J2, J3; r3: J2, J3, J4
         j1_better = _better(readings["J1"], readings["J0"])
         notes.append(f"{selection} is not evidence for CEbal: J1 did not improve on J0" if not j1_better else
                      "J1 improved on J0 in label or image passes")
     if selection == "J3":
         notes.append("J3 selected: J2 did not pass in this run (card A5.3: no credit to J3 when J2 passes; see "
                      "recovery for whether J2 failed on the cavity)")
+    if selection == "J4":
+        notes.append("J4 selected: J0 to J3 did not pass in this run (card A6.4: no credit to J4 when an earlier arm "
+                     "passes; see j4_reading for whether J2's and J3's old failures recurred)")
     if blocked:
         step = "STOP: BLOCKED, check the cause before any reading"
+    elif selection is None and "j4_reading" in features:  # card A6.4 item 6
+        step = ("STOP_B_TO_D: no J variant passed; the coefficient trials on the two patches stop here (no r4, no "
+                "image of one arm with the labels of another, no other seed, step or threshold); hand over the traces "
+                "and the worst cases")
     elif selection is None:
         step = "STOP_B_TO_D: no J variant passed; hand over the traces and the worst cases"
     elif variants[selection]["cavity_preserved"]["value"] is None:
@@ -425,6 +439,12 @@ def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None
         if blocked:
             out["recovery"].update(status="NOT_EVALUATED", reason=f"the run is BLOCKED ({blocked[:200]}); the "
                                                                  "classification keeps what the rule gives without it")
+    if "j4_reading" in features:  # descriptive: the A2 selection is shown next to it, never changed by it
+        j4 = j4_reading(readings, rows, rule, rule021, pieces=pieces, blocked=blocked)
+        earlier = selection is not None and selection != "J4" and j4["classification"] == "OVERCAME_BOTH_OLD_FAILURES"
+        out["j4_reading"] = {**j4, "a2_selection": selection, "selection_note": (
+            f"A2 selects {selection}, an earlier arm of J0 -> J4 that passed too (card A6.4 item 4): J4 gets no "
+            "selection credit" if earlier else None)}
     return out
 
 
@@ -511,6 +531,148 @@ def recovery_reading(readings):
                                        "removing the direct gradient through the rET shell changed the cavity "
                                        "outcome in this run")
     return {**head, "status": status, "reason": reason, "j2_cavity_failures": failing, "j3_at_those_images": at}
+
+
+# ------------------------------------------------------------------------------------- r3 (card A6.4) ----
+
+J4_READING = ("OVERCAME_BOTH_OLD_FAILURES", "CONTROL_FAILURE_NOT_REPRODUCED", "REJECTED_ON_THIS_PILOT",
+              "NOT_EVALUATED")
+J4_PIECES = {"piece_41": 41, "piece_3": 3}  # card A6.1 and A6.4 item 5: the two complete P1 pieces, by size
+J4_KAPPA_AT = ("J2", "P1", 33)  # J2's old failure (r1, r2): kappa < 0.30 on P1 seed 33
+J4_RATIO_AT = ("J3", "P1", 22)  # J3's old failure (r2): D_gen / D_real < 0.50 (D_real > 0) of piece 41, P1 seed 22
+J4_RULE = ("card A6.4 item 5: J4 overcame both old failures only when, in the same run, J2 still has kappa < 0.30 on "
+           "P1 seed 33, J3 still has D_gen / D_real < 0.50 (D_real > 0) for the 41-voxel piece on P1 seed 22, J4 has "
+           "kappa >= 0.30 there and a ratio in [0.5, 1.5] of the same sign there, and J4 passes all of A2; a control "
+           "failure that does not recur is recorded even when J4 passes; a missing measurement or a blocked run is "
+           "not evaluated; failures that recur with J4 failing reject J4 on this pilot (with the cause); one training "
+           "seed, two TRAIN patches, capacity only; no cause is read from the shell gradient to the cavity shape")
+
+
+def j4_pieces(record, expected):
+    """Card A6.4 item 5: the P1 pieces the J4 reading names (41 and 3 voxels), found in the case record and checked
+    against the config's ``inputs_expected.P1`` (every component's size in order, the contrast pieces, eligibility);
+    ``{"status": "IDENTIFIED", "piece_41", "piece_3"}`` or NOT_IDENTIFIED with the reason, never an unverified
+    index."""
+    try:
+        components = list(record["components"])
+        sizes = [int(c["voxels"]) for c in components]
+        numbers = [int(c["component"]) for c in components]
+        wanted = [int(n) for n in expected["component_voxels"]]
+        contrast = {int(n) for n in expected["contrast_pieces"]}
+    except (KeyError, TypeError, ValueError) as error:
+        return {"status": "NOT_IDENTIFIED", "reason": f"the P1 record or inputs_expected is unreadable ({error})"}
+    if sizes != wanted or numbers != list(range(1, len(sizes) + 1)):
+        return {"status": "NOT_IDENTIFIED", "reason": f"the P1 record's components {sizes} differ from "
+                                                      f"inputs_expected.P1 {wanted}"}
+    found = {}
+    for name, voxels in J4_PIECES.items():
+        hits = [int(c["component"]) for c in components if int(c["voxels"]) == voxels and c.get("eligible")
+                and int(c["component"]) in contrast]
+        if len(hits) != 1:
+            return {"status": "NOT_IDENTIFIED", "reason": f"no single eligible contrast piece of {voxels} voxels"}
+        found[name] = hits[0]
+    return {"status": "IDENTIFIED", **found,
+            "source": "the P1 case record, checked against inputs_expected.P1 (sizes, contrast pieces, eligibility)"}
+
+
+def _kappa_at(row):
+    """The kappa of an image's absolute cavity reading, or ``(None, why)`` when it is missing."""
+    if row is None or not row.get("finite"):
+        return None, "the output is missing or not finite"
+    absolute = row.get("cavity_absolute") or {}
+    if absolute.get("status") in (None, "NOT_SCORED_FOR_R", MISSING_REFERENCE) or absolute.get("kappa") is None:
+        return None, f"no cavity measurement ({absolute.get('status')})"
+    return float(absolute["kappa"]), None
+
+
+def _piece_at(row, component):
+    """A piece's A2 image reading (signed contrasts, ratio, sign), or ``(None, why)`` when it is missing."""
+    if row is None or not row.get("finite"):
+        return None, "the output is missing or not finite"
+    for c in (row.get("image_at_components") or {}).get("components", []):
+        if c.get("component") == component and c.get("status") != "NA":
+            if c.get("output_contrast") is None or c.get("post_contrast") is None:
+                return None, f"piece {component} has no signed contrasts"
+            out, post = float(c["output_contrast"]), float(c["post_contrast"])
+            return {"output_contrast": out, "post_contrast": post,
+                    "signed_ratio": None if post == 0 else out / post,
+                    "magnitude_ratio": float(c["magnitude_ratio"]) if c.get("magnitude_ratio") is not None else (
+                        None if post == 0 else abs(out) / abs(post)),
+                    "same_sign": bool(c["same_sign"]) if c.get("same_sign") is not None else bool(out * post > 0)}, None
+    return None, f"piece {component} has no image reading"
+
+
+def j4_reading(readings, rows, rule, rule021, *, pieces, blocked=None):
+    """Card A6.4 item 5, kept apart from J3's A5.3 recovery reading (``J4_RULE``). Statuses, in this order:
+    NOT_EVALUATED (the pieces are not identified, a measurement or J4's A2 reading is missing, or the run is BLOCKED:
+    then ``classification`` keeps what the rule gives without the block), CONTROL_FAILURE_NOT_REPRODUCED (each control
+    failure that did not recur is listed, with J4's A2 result), OVERCAME_BOTH_OLD_FAILURES, REJECTED_ON_THIS_PILOT
+    (the causes listed). The thresholds are A2's: kappa from ``absolute_cavity_min_kappa``, the ratios from
+    ``contrast_ratio_min`` and ``contrast_ratio_max``; values are never rounded. Descriptive of one run: it never
+    changes the selection."""
+    kappa_min = float(rule021["absolute_cavity_min_kappa"])
+    low, high = float(rule["contrast_ratio_min"]), float(rule["contrast_ratio_max"])
+    head = {"rule": J4_RULE, "pieces": pieces, "thresholds": {"kappa_min": kappa_min, "ratio_min": low,
+                                                              "ratio_max": high}}
+
+    def finish(status, reason, **extra):
+        out = {**head, "status": status, "classification": status, "reason": reason, **extra}
+        if blocked and status != "NOT_EVALUATED":
+            out.update(status="NOT_EVALUATED", reason=f"the run is BLOCKED ({blocked[:200]}); the classification "
+                                                      "keeps what the rule gives without it")
+        return out
+
+    if not isinstance(pieces, dict) or pieces.get("status") != "IDENTIFIED":
+        reason = (pieces or {}).get("reason") if isinstance(pieces, dict) else None
+        return finish("NOT_EVALUATED", f"the P1 pieces are not identified ({reason or 'no identification'})")
+    piece = pieces["piece_41"]
+    keyed = {v: KM._rows(rows, v)[0] for v in ("J2", "J3", "J4")}
+    k2, why2 = _kappa_at(keyed["J2"].get(J4_KAPPA_AT[1:]))
+    c3, why3 = _piece_at(keyed["J3"].get(J4_RATIO_AT[1:]), piece)
+    k4, why4k = _kappa_at(keyed["J4"].get(J4_KAPPA_AT[1:]))
+    c4, why4r = _piece_at(keyed["J4"].get(J4_RATIO_AT[1:]), piece)
+    j4 = readings.get("J4") or {}
+    controls = {"J2_kappa_P1_s33": {"value": k2, "missing": why2},
+                "J3_piece41_P1_s22": {**(c3 or {}), "missing": why3}}
+    mine = {"kappa_P1_s33": {"value": k4, "missing": why4k}, "piece41_P1_s22": {**(c4 or {}), "missing": why4r},
+            "classification": j4.get("classification"), "reason": j4.get("reason")}
+    missing = [f"{name}: {why}" for name, why in (("J2 kappa P1 s33", why2), ("J3 piece 41 P1 s22", why3),
+                                                  ("J4 kappa P1 s33", why4k), ("J4 piece 41 P1 s22", why4r)) if why]
+    if c3 is not None and c3["post_contrast"] <= 0:
+        missing.append("J3 piece 41 P1 s22: D_real is not positive (the card's failure needs D_real > 0)")
+    if j4.get("classification") in (None, "BLOCKED", "INCONCLUSIVE"):
+        missing.append(f"J4 has no complete A2 reading ({j4.get('classification')})")
+    if missing:
+        return finish("NOT_EVALUATED", "; ".join(missing), controls=controls, j4=mine, not_reproduced=[], causes=[])
+    controls["J2_kappa_P1_s33"]["failure_recurs"] = recur2 = bool(k2 < kappa_min)
+    controls["J3_piece41_P1_s22"]["failure_recurs"] = recur3 = bool(c3["signed_ratio"] < low)
+    mine["kappa_P1_s33"]["fixed"] = fixed_k = bool(k4 >= kappa_min)
+    mine["piece41_P1_s22"]["fixed"] = fixed_r = bool(c4["same_sign"] and low <= c4["magnitude_ratio"] <= high)
+    mine["passes_a2"] = passes = j4["classification"] == "JOINT_CAPACITY_ONLY"
+    not_reproduced = []
+    if not recur2:
+        not_reproduced.append(f"J2: kappa {k2!r} >= {kappa_min} on P1 seed 33 (its old failure did not recur)")
+    if not recur3:
+        not_reproduced.append(f"J3: piece {piece} D_gen / D_real {c3['signed_ratio']!r} >= {low} on P1 seed 22 (its "
+                              "old failure did not recur)")
+    causes = []
+    if not fixed_k:
+        causes.append(f"J4 kappa {k4!r} < {kappa_min} on P1 seed 33")
+    if not fixed_r:
+        causes.append(f"J4 piece {piece} ratio {c4['magnitude_ratio']!r} (same sign {c4['same_sign']}) outside "
+                      f"[{low}, {high}] on P1 seed 22")
+    if not passes:
+        causes.append(f"J4 is {j4['classification']}: {j4.get('reason') or 'a label or image gate failed'}")
+    extra = {"controls": controls, "j4": mine, "not_reproduced": not_reproduced, "causes": causes}
+    if not_reproduced:
+        return finish("CONTROL_FAILURE_NOT_REPRODUCED",
+                      "; ".join(not_reproduced) + f"; J4 is {j4['classification']} (no claim that J4 overcame them)",
+                      **extra)
+    if fixed_k and fixed_r and passes:
+        return finish("OVERCAME_BOTH_OLD_FAILURES", "J2's kappa and J3's piece contrast failures recurred in this run; "
+                      "J4 fixed both and passed all of A2 (one seed, two TRAIN patches)", **extra)
+    return finish("REJECTED_ON_THIS_PILOT", "both old failures recurred and J4 did not overcome them: "
+                  + "; ".join(causes), **extra)
 
 
 def _margin(value, threshold, *, at_least):
@@ -765,3 +927,63 @@ def j2_replication(rows_r1, rows_r2):
             images.append(entry)
     return {"status": "OK", "images": images,
             "note": "descriptive only: training is not deterministic on CUDA; r1's J2 is never a control of r2"}
+
+
+HISTORY_VARIANTS = ("J2", "J3")  # card A6.4 item 4: r3's J2 and J3 next to r2's, descriptive only
+
+
+def history_replication(rows_old, rows_new, *, variants=HISTORY_VARIANTS, old="r2", new="r3"):
+    """Card A6.4 item 4 and A6.6: each variant's primary images of the old run (r2) next to this run's (r3) with the
+    changes new - old: the cavity values and absolute status; on P1 the ID 3 Dice, the label and image passes and each
+    eligible piece's recall, Dice, signed contrast and ratio; on N1 the generated ID 3 voxels and the negative pass.
+    Descriptive only (training is not deterministic on CUDA): the old run is never a control, never part of A2, and
+    no threshold is added."""
+    def change(x, y):
+        return {old: x, new: y, "delta": None if x is None or y is None else y - x}
+
+    def both(x, y):
+        return {old: x, new: y}
+
+    tables = {}
+    for variant in variants:
+        before, p1, m1 = KM._rows(rows_old, variant)
+        after, p2, m2 = KM._rows(rows_new, variant)
+        if p1 or m1 or p2 or m2:
+            tables[variant] = {"status": "NOT_COMPARABLE", "images": [],
+                               "reason": f"{variant}'s primary outputs: {old} {p1 or m1}, {new} {p2 or m2}"}
+            continue
+        images = []
+        for alias in ALIASES:
+            for seed in DECISION_SEEDS:
+                a, b = before[(alias, seed)], after[(alias, seed)]
+                if not (a.get("finite") and b.get("finite")):
+                    images.append({"alias": alias, "seed": seed, "status": "NON_FINITE"})
+                    continue
+                entry = {"alias": alias, "seed": seed, "status": "OK"}
+                for name in ("L", "rim_mean_f", "kappa"):
+                    entry[name] = change(a["cavity"][name], b["cavity"][name])
+                entry["cavity_absolute"] = both((a.get("cavity_absolute") or {}).get("status"),
+                                                (b.get("cavity_absolute") or {}).get("status"))
+                if alias == "P1":
+                    entry["id3_dice"] = change(a["labels"]["id3_dice"], b["labels"]["id3_dice"])
+                    entry["label_pass"] = both(a["labels"]["pass"], b["labels"]["pass"])
+                    entry["image_pass"] = both(a["image_at_components"]["pass"], b["image_at_components"]["pass"])
+                    la = {c["component"]: c for c in a["labels"]["components"] if c.get("eligible")}
+                    lb = {c["component"]: c for c in b["labels"]["components"] if c.get("eligible")}
+                    ca = {c["component"]: c for c in a["image_at_components"]["components"] if c["status"] != "NA"}
+                    cb = {c["component"]: c for c in b["image_at_components"]["components"] if c["status"] != "NA"}
+                    entry["pieces"] = [{"component": c, "recall": change(la[c]["recall"], lb[c]["recall"]),
+                                        "dice": change(la[c]["component_dice"], lb[c]["component_dice"]),
+                                        "contrast": change(ca[c]["output_contrast"], cb[c]["output_contrast"]),
+                                        "ratio": change(ca[c]["magnitude_ratio"], cb[c]["magnitude_ratio"])}
+                                       for c in sorted(set(la) & set(lb) & set(ca) & set(cb))]
+                else:
+                    na, nb = a.get("negative") or {}, b.get("negative") or {}
+                    entry["id3_voxels"] = change(na.get("id3_voxels"), nb.get("id3_voxels"))
+                    entry["negative_pass"] = both(na.get("pass"), nb.get("pass"))
+                images.append(entry)
+        tables[variant] = {"status": "OK", "images": images}
+    return {"status": "OK" if all(t["status"] == "OK" for t in tables.values()) else "PARTIAL", "old": old,
+            "new": new, "variants": tables,
+            "note": (f"descriptive only (card A6.4 item 4): training is not deterministic on CUDA; {old}'s scores are "
+                     f"never a control of {new}, never part of A2, and no threshold is added")}
