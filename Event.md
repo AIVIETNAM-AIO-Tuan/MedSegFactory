@@ -2427,3 +2427,15 @@ after run r1.
   crop's covered columns; the Hann window is symmetric.
 - C1 records the card's screening numbers as proposals and changes no threshold; overlay QC is written pending. The
   first inventory folder (ZIP header defect) is superseded and kept with a README.
+
+## 2026-12-13 - EXP-2026-021 r2: Codex's review fixed before the push
+
+- Researcher decisions: fix the review's findings before any push (no push in this turn); keep J3, A2 and r1's drift
+  rule, so BORDERLINE_DRIFT is not added (C21-02/H-07 closed); the J2 r1/r2 difference only describes reproduction
+  noise and the model selection criteria do not change; EXP-2026-022 hashes U_K0 and U_K1s; EXP-2026-023 defaults
+  donor QC to pending, locks min_donors 6 and top_k 3, keeps the NCC threshold, inventories R_sub only and learns no
+  prior; no GPU, DEV, TEST or EXP-2026-024.
+- Implementation choices (6aaab72): the run's journal is the last file of every Drive sync; a resumed runtime
+  trusts the journal on Drive only after phase G finds every committed file; a missing committed file blocks the run
+  (r2 registers one run tag, so another run is the researcher's decision); r1's run folder is not changed and its
+  manifest is read with a line-prefix rule for the journal entry.

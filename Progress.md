@@ -2081,3 +2081,30 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Next: the researcher approves the push of these commits, chooses the GPU (RTX PRO 6000 Blackwell, as r1) and runs
   the r2 notebook (estimate, not measured: 16-22 min with the cached bases). Open: C21-02/H-07, C22-01/02/03/05/07,
   C23-01/02/03/05 and how to read the NCC screen.
+
+## 2026-12-13 - EXP-2026-021 r2 fixes after Codex's review (not pushed, not run on a GPU)
+
+- Codex reviewed the six unpushed commits (341 CPU tests passed on a clean checkout) and found bugs the tests did not
+  reach. The researcher approved fixing them before any push, kept J3, A2 and r1's drift rule (C21-02/H-07 closed,
+  no BORDERLINE_DRIFT) and allowed the J2 r1/r2 difference only as a description of reproduction noise.
+- Fixed in 6aaab72 (k1_021_run.py, k1_021_revisions.py, drive_api.py): publish_pending takes the owed files from the
+  journal, fetches and hash-checks them, hashes an immutable journal snapshot (never the live journal), confirms by
+  server MD5, writes a separate receipt and reports success only when that last upload went through; the run's journal
+  goes to Drive after every other file of a sync; read_index refuses a second commit of a unit with other files
+  (020's journal is read by its own rules); phase G checks every committed file and the copy of 020's scores in every
+  session; prepare checks r1's scores and a CUDA GPU before the run folder; a failed J2 table never blocks the
+  publication; image_loss texts are locked per revision; new names (outputs, bases, checkpoints, records, tracebacks)
+  skip names Drive already holds; CAPACITY does not score again after its decision.
+- Same commit: EXP-2026-022 lock_sha256 also hashes U_K0 and U_K1s (lock version k1-022-pre-geometry-v2);
+  EXP-2026-023 Donor.qc defaults to pending, MIN_DONORS 6 and TOP_K 3 are locked, check_controls runs before a plan
+  is returned. NCC thresholds unchanged; R_sub inventory only; no prior learning.
+- Tests (CPU, local only, warnings as errors): 021 r1 64, r2 67 and the new regression file 30; 020 48; joint-pixel 45; Drive 30; 022 54; 023 40 (378 passed), Ruff clean; the same tests passed on a clean checkout of 062635a, where --check and --preflight of r1 and r2 also passed. The new regression file simulates a lost runtime with Drive
+  holding part of a J3 output (redo under _2, orphans untouched, publication confirmed, every manifest clean, rescore
+  equal) and a committed file missing from Drive (phase G BLOCKED before any GPU work). Each of 13 fixed bugs was put
+  back one at a time and caught by a test. The real r1 run folder with the new code (read only): 281/281 manifest
+  entries, strict journal read, rescore equal, NO_VARIANT_PASSED.
+- r2 notebook re-pinned to 6aaab72 (062635a); cards updated with Codex's findings built in (94e7808).
+  Proposals recorded, not implemented: 022 recompute the PRE hash in pre_scenario_inputs (gap verified on a fixture)
+  and put pair_na in the lock; 023 lock control_seed. The B1 preflight record still holds v1 locks (not rerun).
+- NOT RUN: GPU, Colab, real Drive, DEV, TEST; EXP-2026-024 untouched. Next: the researcher approves the push to the
+  fork branch; then the notebook goes to the main tree and r2 runs on the same GPU type as r1.
