@@ -2055,3 +2055,29 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - NOT RUN: phases BASE and CAPACITY on a GPU, the 020 comparison, the rescore of a real run. Next: the researcher
   decides C21-02/H-07 and the GPU type, then runs the notebook (estimate, not measured: 10-15 min with 020's base
   cache, 22-30 min if the bases are regenerated).
+
+## 2026-12-13 - EXP-2026-021 r2 implemented; EXP-2026-022 B1 and EXP-2026-023 C1 CPU parts (no GPU run, not pushed)
+
+- EXP-2026-021 r2 (card A5): J3 is J2 with the rET shell mean detached in Lcontrast; one revision table
+  (k1_021_revisions.py) drives the loss, the runner and the evaluator. Code 1ac563a; notebook
+  notebooks/RHUH_GBM_Colab_k1_021_r2.ipynb pinned to 1ac563a (eca7899); card sections 038b970. Plan counts from
+  the key lists: r1 74 keys, 50 outputs, 30 primary, 58 score rows, 5 variants (unchanged); r2 85, 60, 36, 68, 6.
+- Tests run (CPU, local only, warnings as errors): test_k1_021 64 and test_k1_021_r2 67 passed. The r2 suite covers the
+  gradient fixture (0.09; piece -0.15 in J2 and J3; shell +0.075 in J2, 0 in J3), the training path, the decision and
+  recovery tables, the kappa boundary, an interrupted save followed by resume, rescore and tamper checks on a toy
+  run, and the notebook pin. Also passed: 020 48, joint-pixel 45, Drive 30; ruff clean. The real r1 run folder
+  rescored with the r2 code: equal, NO_VARIANT_PASSED, 0 differences. Toy smoke runs are software checks, not
+  results.
+- EXP-2026-022 B1 CPU parts (094a41f): PRE-only geometry, lock, TRAIN coverage evaluator, 3D tiles and the tiled
+  sampler; 52 tests passed. TRAIN preflight (CPU, 186.6 s): 24/24 READY, all 15 card numbers matched, B1.6 PASS (ID3 in
+  F 6101/6108), one thin piece and it is measurable, C22-04 containment holds on 24 TRAIN. z bands are 71-132 slices,
+  above the review's 56-96 estimate: about 21.5 GPU hours for the 144 TRAIN bases at 5.5 s per slice (estimate).
+- EXP-2026-023 C1 CPU parts (3830310): subtraction QC, the leak-proof donor bank mechanics and the TRAIN inventory; 35
+  tests passed. Inventory (CPU, 423.3 s): R_ce screen 13/24, R_sub screen 1/24 and 0 with native parameters; final
+  bank 0 (overlay QC by a human reader, W recomputation and R_sub native provenance pending). 44/47 native T1 series
+  are 2D 5-6 mm; the T1/T1ce NCC screen passes 3/42 visits with a 2D T1 and 3/3 with a 3D T1 (descriptive).
+- Not pushed (the fork branch is still at da2b742); the r2 notebook is not in the main tree yet. NOT RUN: any GPU,
+  Colab, training, base generation, DEV or TEST. EXP-2026-024 untouched.
+- Next: the researcher approves the push of these commits, chooses the GPU (RTX PRO 6000 Blackwell, as r1) and runs
+  the r2 notebook (estimate, not measured: 16-22 min with the cached bases). Open: C21-02/H-07, C22-01/02/03/05/07,
+  C23-01/02/03/05 and how to read the NCC screen.

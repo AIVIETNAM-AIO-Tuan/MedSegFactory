@@ -2410,3 +2410,20 @@ after run r1.
   other than 020's is flagged CROSS_DEVICE. The review's C21-09 statement that 020 ran on PyTorch defaults was wrong
   (load_k1 set these flags); the card records the correction.
 - The notebook confirms the Drive copy by server MD5 after the first base unit, before the long loop (handoff 4.2).
+
+## 2026-12-13 - EXP-2026-021 r2, EXP-2026-022 B1 and EXP-2026-023 C1 implementation decisions
+
+- r2 follows card A5 without changing A2, A5 or any threshold. Claude's review items C21-R2-02 and C21-R2-03 are
+  proposals and are not in the decision code; the J2 r1/r2 table is a separate descriptive record keyed to the
+  SHA-256 of r1's score file.
+- The recovery reading is NOT_EVALUATED when the run is BLOCKED, with the rule's result kept as "classification".
+  Diagnostics are still computed for a blocked run, and every decision line then reads BLOCKED.
+- An output interrupted while saving is regenerated under a new name; the orphan npz stays unreferenced.
+- The r2 notebook is pinned to 1ac563a. It stops on any other checkout, on a commit without the r2 config, or on a
+  version other than k1-021-component-loss-v2. It is not copied to the main tree until the pin is pushed. The r1
+  notebook is unchanged.
+- B1 literal readings are recorded in k1_pre_scenario.py and k1_tiled_sampling.py: unknown ontology means a label ID
+  outside 0-3; thin-piece measurability uses 020's eligibility rule; W means p >= 0.5; the generated box is the K1
+  crop's covered columns; the Hann window is symmetric.
+- C1 records the card's screening numbers as proposals and changes no threshold; overlay QC is written pending. The
+  first inventory folder (ZIP header defect) is superseded and kept with a README.
