@@ -25,7 +25,8 @@ key), so their rescoring is unchanged.
 What each revision adds to the run (``features``): r1 nothing; r2 the spec check, the diagnostics of card A5.3, the
 recovery reading and the descriptive J2 table against r1; r3 those (the J2/J3 table against r2 instead of r1), the J4
 reading of card A6.4 item 5 and the tables of card A6.5. r1's and r2's features are read from their revision name
-(``LEGACY_FEATURES``), so their tables stay as stored.
+(``LEGACY_FEATURES``), so their tables stay as stored. r3 and EXP-2026-025 also report each trained arm's final weights
+against r2's (``final_vs_r2``, ``R2_FINAL_SHA256``; descriptive only, never a gate: Codex review of 14/12/2026).
 
 The image-loss text a config states for each variant is fixed here too (Codex review of r2, 13/12/2026): a config
 that describes a variant's image loss otherwise (J3 as ``locked at 0``, say) is refused.
@@ -84,7 +85,7 @@ REVISIONS = {
         "shell_gradient": {"J2": "kept", "J3": "detached", "J4": "half"},
         "shell_gradient_factor": {"J2": 1.0, "J3": 0.0, "J4": 0.5},
         "tags": ("SEVEN_VARIANTS_SAME_START_AND_DRAWS", "J3_SHELL_MEAN_DETACHED", "J4_HALF_SHELL_GRADIENT"),
-        "features": ("spec_check", "diagnostics", "recovery", "j4_reading", "a65", "history_r2"),
+        "features": ("spec_check", "diagnostics", "recovery", "j4_reading", "a65", "history_r2", "final_vs_r2"),
         "diagnostic_variants": ("J1", "J2", "J3", "J4"),
         "diagnostic_pairs": (("J3", "J2"), ("J3", "J1"), ("J2", "J1"), ("J4", "J2"), ("J4", "J3"), ("J4", "J1")),
         "cavity_pairs": (("J3", "J2"), ("J3", "J1"), ("J4", "J2"), ("J4", "J3"), ("J4", "J1")),
@@ -94,6 +95,27 @@ REVISIONS = {
 }
 # What r1 and r2 add to a run, read from their names (their tables keep the form their runs were planned with).
 LEGACY_FEATURES = {"r1": (), "r2": ("spec_check", "diagnostics", "recovery", "history_r1")}
+# r2's final weights (``final_sha256`` of train/<arm>.json in the r2 run folder, read on 14/12/2026; r1's R0 to J2 are
+# the same five values). Descriptive only (``final_vs_r2``): whether an arm trained again repeats r2 bit for bit; a
+# different hash is reported, never a gate, and the same hash is no proof of anything beyond this repetition.
+R2_FINAL_SHA256 = {
+    "R0": "86a60594b66b0375c8e031e0e227e6a279d1caa23a32003a899f96f289ef026b",
+    "J0": "42c7e39ea0c9dc44a0f205c5388d83c835be297f6d108478b80233b57c01adb9",
+    "R1": "f71d246623fa9e4c966afb298f2d1a7f5edac5cc0cf9ca104b3764930175e600",
+    "J1": "b7f8a09d8e9553511fb63b0d07dcc3043cea68e59ea49674ad245c92a5a70bea",
+    "J2": "bdea68df66764a330ef44175d53803288ab62272422f49243d42dfc0e0675f7f",
+    "J3": "9c90d2902f0412b9786b2adc24aa4cffdbc286903052bfca5cb6d3cf042f08ad",
+}
+
+
+def final_vs_r2(trained):
+    """Per trained arm (``trained``: arm -> its train record): its final weights' SHA-256, r2's and whether they are
+    the same (None for an arm r2 did not train). Descriptive only."""
+    out = {}
+    for arm in sorted(trained):
+        own, r2 = trained[arm].get("final_sha256"), R2_FINAL_SHA256.get(arm)
+        out[arm] = {"final_sha256": own, "r2_final_sha256": r2, "same_as_r2": None if r2 is None else own == r2}
+    return out
 # r2's diagnostics (card A5.3), for the tables that do not name their own: the variants, the image-change pairs and
 # the cavity-change pairs.
 LEGACY_DIAGNOSTICS = {"r2": {"variants": ("J1", "J2", "J3"), "pairs": (("J3", "J2"), ("J3", "J1"), ("J2", "J1")),

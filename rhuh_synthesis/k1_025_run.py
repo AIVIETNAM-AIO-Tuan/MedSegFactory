@@ -106,7 +106,7 @@ ROLES = {
     "shell_gradient_factor": {"J2": 1.0, "S2": 1.0, "X2": 1.0},
     "tags": ("SEVEN_ARMS_TWO_FAMILIES_SAME_DRAWS", "S2_X2_TWO_STREAMS_LOCAL_ATTENTION_AFTER_DEC1",
              "X2_MSF_JCA_ORDER_CONCEPTUAL_ADAPTATION", "S2_X2_J2_LOSS"),
-    "features": ("spec_check", "diagnostics", "a65", "jca_reading"),
+    "features": ("spec_check", "diagnostics", "a65", "jca_reading", "final_vs_r2"),
     "diagnostic_variants": ("J1", "J2", "S2", "X2"),
     "diagnostic_pairs": (("X2", "S2"), ("X2", "J2"), ("S2", "J2")),
     "cavity_pairs": (("X2", "S2"), ("X2", "J2"), ("S2", "J2")),
@@ -167,6 +167,12 @@ VARIANT_KEYS = ("order", "mode", "mask_loss", "image_loss", "loss_of", "family",
                 "selection_order", "comparators", "previous", "also_against", "shell_gradient", "start")
 ARCHITECTURE_KEYS = ("id", "arms", "rows", "block_after", "neighbourhood", "heads", "head_dim", "layernorm_eps",
                      "query_chunk_voxels", "block_seed", "query_sources", "order", "init", "parameters", "source")
+ANCHOR_MAX_ABS = 1e-4  # card §5.3 anchors, locked by the researcher on 14/12/2026 (labels identical, each array)
+ANCHOR_ARRAYS = ("image", "residual", "mask_probs")
+ANCHOR_TOLERANCE_STATUS = (
+    "locked by the researcher on 14/12/2026 (Codex review of 14/12/2026): labels and refiner_labels identical, the "
+    "largest |difference| of image, residual and mask_probs each <= 1e-4, the same SHA-256 of noise, base and "
+    "checkpoint; run on the same GPU type as CAPACITY, best in its runtime; never a substitute for S2's repeat error")
 CROSSCHECK_KEYS = ("version", "run_tag", "drive_run", "arms", "aliases", "base_seed", "noise_seeds", "repeat",
                    "runs", "anchors", "anchor_tolerance", "direction", "border_mm", "noise", "requires", "controls")
 EXP020_KEYS = ("backend_sha", "drive_run", "run_tag", "version", "scores_file", "scores_sha256", "device",
@@ -317,11 +323,12 @@ def crosscheck_problems(x):
         p.append("crosscheck anchors: (11, 11) against CAPACITY (noise 11, base 44), (44, 44) against (44, 44)")
     tol = x["anchor_tolerance"]
     if _keys(p, tol, ("labels_identical", "max_abs_difference", "arrays", "status"), "$.crosscheck.anchor_tolerance"):
-        if not isinstance(tol["labels_identical"], bool) or not _is_number(tol["max_abs_difference"]) or not (
-                0 <= float(tol["max_abs_difference"]) < 1e-2):
-            p.append("crosscheck anchor tolerance: labels_identical bool, 0 <= max_abs_difference < 0.01")
-        if tol["arrays"] != ["image", "residual", "mask_probs"] or not _text(tol["status"]):
-            p.append("crosscheck anchor tolerance arrays (image, residual, mask_probs) and its status text")
+        if tol["labels_identical"] is not True:
+            p.append("crosscheck anchor tolerance: labels_identical must be true (locked on 14/12/2026)")
+        if not _is_number(tol["max_abs_difference"]) or float(tol["max_abs_difference"]) != ANCHOR_MAX_ABS:
+            p.append(f"crosscheck anchor tolerance: max_abs_difference must be {ANCHOR_MAX_ABS} (locked on 14/12/2026)")
+        if tol["arrays"] != list(ANCHOR_ARRAYS) or tol["status"] != ANCHOR_TOLERANCE_STATUS:
+            p.append("crosscheck anchor tolerance arrays (image, residual, mask_probs) and its locked status text")
     if x["direction"] != "44 minus 11" or not _is_number(x["border_mm"]) or float(x["border_mm"]) != 1.0:
         p.append("crosscheck direction (44 minus 11) and the 1 mm border")
     if not all(_text(x[k]) for k in ("noise", "requires", "controls")):

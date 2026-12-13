@@ -2,8 +2,8 @@
   "experiment": "EXP-2026-021",
   "version": "k1-021-component-loss-v3",
   "card": "experiments/registry/EXP-2026-021.md",
-  "card_revision": "r3 (card A6, Codex 13/12/2026, after the CPU rescoring of r2 in A6.1; handoffs docs/CLAUDE_EXP021_R3.md and docs/CLAUDE_EXP021_025_PARALLEL.md); r1's and r2's configs, notebooks and run folders stay as they are; A7 is a separate analysis and is not part of this run",
-  "approved": "13/12/2026: the researcher asked to implement EXP-2026-021 r3 per card A6 and the parallel handoff (docs/CLAUDE_EXP021_025_PARALLEL.md); a GPU run needs separate permission",
+  "card_revision": "r3 (card A6, Codex 13/12/2026, after the CPU rescoring of r2 in A6.1; handoffs docs/CLAUDE_EXP021_R3.md and docs/CLAUDE_EXP021_025_PARALLEL.md); r1's and r2's configs, notebooks and run folders stay as they are; A7 is a separate analysis and is not part of this run; 14/12/2026, Codex's review approved by the researcher: A6.5c reports the base part (B_a - B_b, verified bases) and the refiner part next to the raw U/V means; J4's reading unchanged; the final-weight SHA-256 next to r2's (descriptive)",
+  "approved": "13/12/2026: the researcher asked to implement EXP-2026-021 r3 per card A6 and the parallel handoff (docs/CLAUDE_EXP021_025_PARALLEL.md); a GPU run needs separate permission; 14/12/2026: the researcher approved Codex's 14/12 review items for r3 (A6.5c parts, final-weight hashes) and kept J4's reading",
   "scope": "Package A: the two accepted TRAIN cases of EXP-2026-018 (P1, N1), one [16, 48, 48] patch each, the oracle scaffold and oracle refiner support S of EXP-2026-020; capacity only (can the 020 refiner represent both small pieces and their image signal on these two patches), no generalization, no population CI, not a clinical claim; outputs are synthetic and their labels are not ground truth; r3 changes one thing, J4 (J2 with half of the direct gradient of Lcontrast through the shell mean, g = 0.5, card A6.3), and retrains the six r2 variants in the same run as its controls; one training seed, no coefficient sweep",
   "oracle": {
     "declared": true,

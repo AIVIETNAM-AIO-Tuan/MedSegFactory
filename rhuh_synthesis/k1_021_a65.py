@@ -29,6 +29,15 @@ c. U/V (P1, the same two pairs): M the generated ID 3 on F ∩ valid, U = M_a ou
    U - V, NA (None, never 0) for an empty set. The expected direction is U positive and V negative; a positive
    difference alone is not it. A read arm on a fixed base has the same image twice: a delta other than exactly 0
    there is a technical error, never NA.
+   The two parts of delta (card A6.5c, approved 14/12/2026), on the same U and V, a minus b: the base part
+   dB = B_a - B_b from the verified bases of the two outputs' base seeds (``score_folder`` passes only bases whose
+   file and patch SHA-256 match; never a base estimated from a clipped image) and the refiner part delta - dB, checked
+   against alpha_a r_a - alpha_b r_b in F (zero outside F) from the saved residuals. Each part's means, difference and
+   signs, NA for an empty set. On the pair that keeps the base, dB is exactly 0 and the change where labels flip is
+   read there (``READ_HERE``). When the base changes, the refiner part responds to the base too: its sign only
+   describes how the refiner compensates the base (``DESCRIBE_ONLY``), never a choice of architecture, never A2 or
+   Q14. A read arm's image is its base, so its refiner part is exactly 0 on both pairs. A missing or unverified base,
+   a missing residual or a refiner part that does not rebuild is a technical error, never NA.
 
 A missing required output, a wrong key, a wrong grid or a broken trace is a technical error (``TECHNICAL_ERROR`` with
 its problems, never NA); a readable table that cannot separate two masks is NA with its reason. Nothing here feeds the
@@ -55,6 +64,13 @@ METRICS = ("id3_shell_contrast", "id1_dark_dice_in_F")
 NEEDED = ("image", "labels", "mask_probs", "edit")
 TRACED = ("trace_steps", "trace_mask_probs")
 EPS = KG.EPS
+PART_TOLERANCE = 1e-5  # technical rebuild check of the refiner part: two images, each rebuilt from base + alpha * r
+#   in float32 (``score_folder`` allows 1e-6 per image) against the same sum in float64; not a scientific threshold
+UV_NOTE = ("card A6.5c: delta = the base part (B_a - B_b, verified bases) + the refiner part (delta - (B_a - B_b), "
+           "checked against alpha * (r_a - r_b) in F). Read the change where labels flip on the pair that keeps the "
+           "base (READ_HERE: base part exactly 0). When the base changes the refiner part responds to the base too: "
+           "its sign only describes how the refiner compensates the base (DESCRIBE_ONLY); never a choice of "
+           "architecture, never A2 or Q14")
 NOTE = ("descriptive only (card A6.5): read from the locked arrays after the outputs were committed; never in the "
         "loss, the checkpoint choice, a mask or the arm selection; no threshold; voxels are not independent samples")
 
@@ -395,31 +411,89 @@ def swap_table(outputs, geo, rule, a, b):
 
 # ------------------------------------------------------------------------------------------- c. U and V ----
 
-def uv_table(outputs, geo, a, b, *, read_arm):
-    """Card A6.5c: U = M_a outside M_b, V = M_b outside M_a on F ∩ valid and the mean of delta = X_a - X_b on each.
-    Returns ``(table, problems)``; a read arm on a fixed base must have delta exactly 0."""
+def _part_means(delta, u, v):
+    """The means of one array on U and V, their difference and signs (NA = None for an empty set, never 0)."""
+    mean_u = float(delta[u].mean()) if u.any() else None
+    mean_v = float(delta[v].mean()) if v.any() else None
+    return mean_u, mean_v, (None if mean_u is None or mean_v is None else mean_u - mean_v)
+
+
+def _rebuild_problems(out, geo):
+    """The residual and alpha the refiner part is checked with: present, finite and on the case grid."""
+    found = []
+    for name in ("residual", "alpha"):
+        if name not in out:
+            found.append(f"the output lacks its {name}")
+        elif np.asarray(out[name]).shape != geo["shape"] or not np.isfinite(np.asarray(out[name])).all():
+            found.append(f"the output's {name} is not a finite volume on the case grid")
+    return found
+
+
+def uv_table(outputs, geo, a, b, *, read_arm, bases):
+    """Card A6.5c: U = M_a outside M_b, V = M_b outside M_a on F ∩ valid and the mean of delta = X_a - X_b on each,
+    with delta's base part B_a - B_b (``bases``: base seed -> the verified base patch) and refiner part delta - (B_a -
+    B_b). Returns ``(table, problems)``; a read arm on a fixed base must have delta exactly 0 and a read arm's refiner
+    part must be exactly 0 on every pair."""
+    name = {"a": _name(a), "b": _name(b)}
     absent = [_name(p) for p in (a, b) if p not in outputs]
     if absent:
-        return {"a": _name(a), "b": _name(b), "status": "TECHNICAL_ERROR", "reason": f"missing output(s) {absent}"}, [
+        return {**name, "status": "TECHNICAL_ERROR", "reason": f"missing output(s) {absent}"}, [
             f"U/V {_name(a)} vs {_name(b)}: missing output(s) {absent}"]
+    base_seeds = (int(a[1]), int(b[1]))
+    unverified = sorted({s for s in base_seeds if s not in (bases or {})})
+    unreadable = [f"{_name(p)}: {text}" for p in (a, b) for text in _rebuild_problems(outputs[p], geo)]
+    if not unverified:
+        unreadable += [f"base {s}: not a finite volume on the case grid" for s in sorted(set(base_seeds))
+                       if np.asarray(bases[s]).shape != geo["shape"] or not np.isfinite(np.asarray(bases[s])).all()]
+    if unverified or unreadable:
+        reason = "; ".join(([f"no verified base for seed(s) {unverified}"] if unverified else []) + unreadable)
+        return {**name, "status": "TECHNICAL_ERROR", "reason": reason}, [f"U/V {_name(a)} vs {_name(b)}: {reason}"]
     region = geo["edit"] & geo["valid"]
     ma = (np.asarray(outputs[a]["labels"]) == KG.RET_ID) & region
     mb = (np.asarray(outputs[b]["labels"]) == KG.RET_ID) & region
     u, v = ma & ~mb, mb & ~ma
     xa, xb = np.asarray(outputs[a]["image"]), np.asarray(outputs[b]["image"])
     delta = xa.astype(np.float64) - xb.astype(np.float64)
-    mean_u = float(delta[u].mean()) if u.any() else None
-    mean_v = float(delta[v].mean()) if v.any() else None
-    table = {"a": _name(a), "b": _name(b), "status": "OK", "U_voxels": int(u.sum()), "V_voxels": int(v.sum()),
-             "mean_U_delta": mean_u, "mean_V_delta": mean_v,
-             "difference_U_minus_V": None if mean_u is None or mean_v is None else mean_u - mean_v,
+    ba, bb = (np.asarray(bases[s]) for s in base_seeds)
+    base_part = ba.astype(np.float64) - bb.astype(np.float64)
+    refiner_part = delta - base_part
+    edit = geo["edit"]
+
+    def moved(out):  # alpha * r in F, 0 outside: what the refiner adds to its base
+        return np.where(edit, np.asarray(out["alpha"], np.float64) * np.asarray(out["residual"], np.float64), 0.0)
+
+    rebuild = float(np.abs(refiner_part - (moved(outputs[a]) - moved(outputs[b]))).max()) if delta.size else 0.0
+    mean_u, mean_v, difference = _part_means(delta, u, v)
+    base_u, base_v, base_difference = _part_means(base_part, u, v)
+    ref_u, ref_v, ref_difference = _part_means(refiner_part, u, v)
+    fixed = base_seeds[0] == base_seeds[1]
+    table = {**name, "status": "OK", "U_voxels": int(u.sum()), "V_voxels": int(v.sum()),
+             "mean_U_delta": mean_u, "mean_V_delta": mean_v, "difference_U_minus_V": difference,
              "U_sign": _sign(mean_u), "V_sign": _sign(mean_v),
              "expected_direction": None if mean_u is None or mean_v is None else bool(mean_u > 0 and mean_v < 0),
              "na_reason": (None if mean_u is not None and mean_v is not None else "U_AND_V_EMPTY"
                            if mean_u is None and mean_v is None else "U_EMPTY" if mean_u is None else "V_EMPTY"),
-             "fixed_base": int(a[1]) == int(b[1])}
+             "fixed_base": fixed, "base_seeds": list(base_seeds),
+             "mean_U_base": base_u, "mean_V_base": base_v, "difference_U_minus_V_base": base_difference,
+             "U_sign_base": _sign(base_u), "V_sign_base": _sign(base_v),
+             "mean_U_refiner": ref_u, "mean_V_refiner": ref_v, "difference_U_minus_V_refiner": ref_difference,
+             "U_sign_refiner": _sign(ref_u), "V_sign_refiner": _sign(ref_v),
+             "base_part_exactly_zero": bool(np.array_equal(ba, bb)),
+             "refiner_part_exactly_zero": bool(not refiner_part.any()),
+             "refiner_rebuild_max_abs": rebuild, "reading": "READ_HERE" if fixed else "DESCRIBE_ONLY"}
     problems = []
-    if read_arm and table["fixed_base"]:
+    if rebuild > PART_TOLERANCE:
+        problems.append(f"U/V {_name(a)} vs {_name(b)}: the refiner part does not rebuild from alpha * (r_a - r_b) "
+                        f"with the verified bases {list(base_seeds)} (max |error| {rebuild:.3g})")
+    if fixed and not table["base_part_exactly_zero"]:
+        problems.append(f"U/V {_name(a)} vs {_name(b)}: the fixed base {base_seeds[0]} gives a base part other than 0")
+    if read_arm:
+        own = bool(np.array_equal(xa, ba) and np.array_equal(xb, bb))
+        table["read_arm_refiner_part_exactly_zero"] = own
+        if not own:
+            problems.append(f"U/V {_name(a)} vs {_name(b)}: a read arm's image differs from its verified base; its "
+                            "refiner part must be exactly 0")
+    if read_arm and fixed:
         zero = bool(np.array_equal(xa, xb))
         table["read_arm_delta_exactly_zero"] = zero
         if not zero:
@@ -430,10 +504,10 @@ def uv_table(outputs, geo, a, b, *, read_arm):
 
 # --------------------------------------------------------------------------------------------- the case ----
 
-def case_tables(outputs, g, record, *, alias, variant, rule, rule021, roles):
+def case_tables(outputs, g, record, *, alias, variant, rule, rule021, roles, bases):
     """Card A6.5 for one variant and case from its saved outputs (``outputs[(noise, base)]`` = the npz arrays), the
-    locked geometry ``g`` and the case record. P1 gets a, b and c; N1 gets b. ``rule021`` is the runner's interface
-    (A6.5 adds no threshold)."""
+    locked geometry ``g``, the case record and ``bases`` (base seed -> the case's verified base patch; c's base part).
+    P1 gets a, b and c; N1 gets b. ``rule021`` is the runner's interface (A6.5 adds no threshold)."""
     del rule021  # no threshold here (card A6.5)
     read_arm = variant in tuple(roles["controls"])
     head = {"variant": variant, "alias": alias, "read_arm": read_arm,
@@ -482,7 +556,7 @@ def case_tables(outputs, g, record, *, alias, variant, rule, rule021, roles):
         out["trace_merge"] = {"pair": pair, "seeds": traces}
         uv = {}
         for name, (a, b) in PAIRS.items():
-            uv[name], found = uv_table(readable, geo, a, b, read_arm=read_arm)
+            uv[name], found = uv_table(readable, geo, a, b, read_arm=read_arm, bases=bases)
             problems += found
         out["uv"] = uv
     out.update(status="TECHNICAL_ERROR" if problems else "OK", problems=problems)
@@ -553,14 +627,19 @@ def _swap_summary(table):
     return out
 
 
+UV_SUMMARY = ("status", "reason", "U_voxels", "V_voxels", "mean_U_delta", "mean_V_delta", "difference_U_minus_V",
+              "expected_direction", "na_reason", "read_arm_delta_exactly_zero", "reading", "base_seeds",
+              "mean_U_base", "mean_V_base", "difference_U_minus_V_base", "mean_U_refiner", "mean_V_refiner",
+              "difference_U_minus_V_refiner", "U_sign_refiner", "V_sign_refiner", "base_part_exactly_zero",
+              "refiner_part_exactly_zero", "read_arm_refiner_part_exactly_zero", "refiner_rebuild_max_abs")
+
+
 def _uv_summary(table):
     uv = table.get("uv") or {}
     if uv.get("status") == "NOT_APPLICABLE":
         return None
-    return {name: {k: entry.get(k) for k in ("status", "U_voxels", "V_voxels", "mean_U_delta", "mean_V_delta",
-                                             "difference_U_minus_V", "expected_direction", "na_reason",
-                                             "read_arm_delta_exactly_zero") if k in entry}
-            for name, entry in uv.items()}
+    return {name: {k: entry.get(k) for k in UV_SUMMARY if k in entry}
+            for name, entry in uv.items() if isinstance(entry, dict)}
 
 
 def _pair_changes(new, old):
@@ -612,7 +691,7 @@ def run_tables(a65, *, roles, rule021):
         pairs.append({"new": new, "old": old, **(_pair_changes(a, b) if a and b else {"status": "MISSING_TABLE"})})
     return {"status": "TECHNICAL_ERROR" if problems else "OK", "problems": problems, "summary": summary,
             "pairs": pairs, "tables": {key: a65[key] for key in sorted(a65)}, "q14": "descriptive.swapped",
-            "note": NOTE}
+            "note": NOTE, "uv_note": UV_NOTE}
 
 
 # ------------------------------------------------------------------------------------------- display ----
@@ -625,7 +704,8 @@ def display_tables(a65_run, rows, decision, *, rule, rule021, roles):
     recall, Dice and generated voxels, the A6.5 false positives by distance band and reference class, the patch's false
     positives, false negatives and unmatched components; on N1 the ID 3 voxels against the maximum. ``swaps``: per
     variant, case, pair and metric the wins, losses, ties and NA. ``uv``: per variant and pair (P1) the U/V sizes,
-    means, difference and direction, with the NA reason. ``denominators``: what each count is out of.
+    means, difference and direction, with the NA reason, and the base and refiner parts with the pair's reading
+    (``READ_HERE`` on the kept base; ``DESCRIBE_ONLY`` when the base changes). ``denominators``: what each count is out of.
     ``problems``: every A6.5 technical error."""
     kappa_min, l_max = float(rule021["absolute_cavity_min_kappa"]), float(rule021["absolute_cavity_max_L"])
     low, high = float(rule["contrast_ratio_min"]), float(rule["contrast_ratio_max"])

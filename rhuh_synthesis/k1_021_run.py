@@ -2020,6 +2020,8 @@ def score_folder(root, *, fetch=None):
                 problems.append(f"train {variant}: its training log is missing")
     devices = sorted({t["compute_flags"]["device"] for t in trained.values()})
     rows, traces, descriptive = [], {}, {"outputs": [], "swapped": {}, "base_dependence": {}}
+    if "final_vs_r2" in features:  # descriptive only (Codex review of 14/12/2026): never a gate
+        descriptive["final_weights_vs_r2"] = RV.final_vs_r2(trained)
     images, cases = {}, {}  # the A5.3 diagnostics: the diagnosed variants' primary images and each case's masks
     a65 = {}  # card A6.5 (r3, EXP-2026-025): the tables of each variant and case, from the saved arrays
     records = {}  # each case's record (r3: the J4 reading names P1's pieces from it, card A6.4 item 5)
@@ -2042,16 +2044,20 @@ def score_folder(root, *, fetch=None):
             cases[alias] = {"post": g["post"], "valid": g["valid"], "edit": g["edit"], "rim": g["rim"],
                             "level": record["level"], "pieces": list(g["components"]), "shells": loss_shells}
         bases = {}
+        verified = {}  # card A6.5c: only a base whose file and patch match their SHA-256 gives a base part
         for seed in all_seeds(cfg):
             if not complete("base", KR.base_key(alias, seed)):
                 problems.append(f"missing base {KR.base_key(alias, seed)}")
                 continue
             unit = _json_at(fetch, index[("base", KR.base_key(alias, seed))]["path"])
-            if file_sha256(fetch(unit["file"])) != unit["file_sha256"]:
+            same_file = file_sha256(fetch(unit["file"])) == unit["file_sha256"]
+            if not same_file:
                 problems.append(f"base {KR.base_key(alias, seed)}: the file differs from its SHA-256")
             base = KR.patch_of_frame(_npz_at(fetch, unit["file"])["frame"].astype(np.float32), start, shape)
             if KG.array_sha256(base) != unit["base_patch_sha256"]:
                 problems.append(f"base {KR.base_key(alias, seed)} differs from its record")
+            elif same_file:
+                verified[int(seed)] = base
             bases[seed] = (base, KM.mae(base, g["post"], g["valid"]))
             row = KM.score_output(arm="base", noise_seed=None, base_seed=seed, image=base, labels=g["scaffold"],
                                   base=base, base_mae=bases[seed][1], **common)
@@ -2113,7 +2119,7 @@ def score_folder(root, *, fetch=None):
                 from . import k1_021_a65 as KA65
 
                 a65[f"{variant}|{alias}"] = KA65.case_tables(outputs, g, record, alias=alias, variant=variant,
-                                                             rule=rule, rule021=rule021, roles=roles)
+                                                             rule=rule, rule021=rule021, roles=roles, bases=verified)
     flags = ["MIXED_DEVICES"] if len(devices) > 1 else []
     if devices and devices != [cfg["parent"]["exp020"]["device"]]:
         flags.append("CROSS_DEVICE")
@@ -2126,6 +2132,9 @@ def score_folder(root, *, fetch=None):
                                 cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles, pieces=pieces)
     decision["devices"] = devices
     decision["base_source"] = source
+    if "final_vs_r2" in features:  # descriptive, for the report: which arms repeat r2's final weights bit for bit
+        decision["final_weights_vs_r2"] = {arm: entry["same_as_r2"]
+                                           for arm, entry in descriptive["final_weights_vs_r2"].items()}
     if adapter is not None:  # the experiment's own readings (EXP-2026-025: its card's decision table)
         extras = adapter.decision_extras(cfg=cfg, roles=roles, rows=rows, decision=decision, rule=rule,
                                          rule021=rule021)
@@ -2522,6 +2531,9 @@ def report_text(summary, rows):
               f"- drift vs EXP-2026-020: {(decision.get('drift') or {}).get('status')}",
               f"- base source: {decision.get('base_source')}; devices {decision.get('devices')}",
               f"- flags: {decision.get('flags', [])}", ""]
+    if "final_weights_vs_r2" in decision:  # r3 and EXP-2026-025: descriptive only, never a gate
+        lines[-1:] = [(f"- final weights the same as r2 (descriptive only; None = not trained in r2): "
+                       f"{decision['final_weights_vs_r2']}"), ""]
     for variant, reading in (decision.get("variants") or {}).items():
         lines.append(f"- {variant} ({reading.get('role')}): decision {reading.get('decision')}, rule's label "
                      f"{reading.get('classification')}; P1 labels {reading.get('positive_label_pass')}, P1 image "
