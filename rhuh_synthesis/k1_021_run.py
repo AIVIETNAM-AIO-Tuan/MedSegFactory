@@ -1,8 +1,15 @@
-"""EXP-2026-021 on Colab (card ``experiments/registry/EXP-2026-021.md``): package A, the five variants, with resume.
+"""EXP-2026-021 on Colab (card ``experiments/registry/EXP-2026-021.md``): package A, the five variants (r1) or six
+(r2, card A5: J3 = J2 with the shell mean of Lcontrast detached), with resume.
 
-The notebook ``notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb`` only calls ``prepare``, ``run_phase``, ``needs_models``,
-``load_models``, ``summarize``, ``show`` and ``publish_pending``. The command line (``scripts/run_k1_021.py``) calls
-``load_config``, ``plan``, ``preflight``, ``prepare_local`` with ``run_phase(state, "G")`` and ``rescore_folder``.
+A revision is its registered config (``CONFIGS``: r1 is the default everywhere and reads exactly as before; r2 reads
+``configs/experiments/EXP-2026-021-r2.json``, version ``k1-021-component-loss-v2``, tag ``EXP-2026-021_capacity_r2``);
+the variants, their roles and the expected counts come from one table (``k1_021_revisions``). Scoring takes the
+revision from the run folder's own config snapshot.
+
+The notebooks ``notebooks/RHUH_GBM_Colab_k1_021_r1.ipynb`` and ``..._r2.ipynb`` only call ``prepare``, ``run_phase``,
+``needs_models``, ``load_models``, ``summarize``, ``show`` and ``publish_pending`` (r2 also ``show_decision_table``
+and ``compare_with_r1``). The command line (``scripts/run_k1_021.py``) calls ``load_config``, ``plan``,
+``preflight``, ``prepare_local`` with ``run_phase(state, "G")``, ``rescore_folder`` and ``j2_replication_folders``.
 
 Reused from EXP-2026-020 (``k1_joint_refine_run``), unchanged: phase G (the pilot patches, K1's lineage and soft
 cavity, the oracle scaffold, S, F, alpha, the guard regions, the reference components, the geometry lock), the K1 base
@@ -41,6 +48,7 @@ from pathlib import Path
 import numpy as np
 
 from . import k1_021_metrics as KM21
+from . import k1_021_revisions as RV
 from . import k1_component_loss as CL
 from . import k1_joint_refine_geometry as KG
 from . import k1_joint_refine_metrics as KM
@@ -48,14 +56,18 @@ from . import k1_joint_refine_run as KR
 from . import skeleton_test_run as R
 from .manifest import file_sha256, write_once_json
 
-CONFIG = "configs/experiments/EXP-2026-021.json"
-VERSION = "k1-021-component-loss-v1"
+CONFIG = "configs/experiments/EXP-2026-021.json"  # r1, the default revision of every entry point (never changed)
+# Card A5.2: the only configs this runner reads, by revision; no other path is accepted.
+CONFIGS = {"r1": CONFIG, "r2": "configs/experiments/EXP-2026-021-r2.json"}
+# Registered exact run tags (card A5.2 item 1); r1 keeps its prefix rule but may not take a tag registered here.
+RUN_TAGS = {"r2": "EXP-2026-021_capacity_r2"}
+VERSION = RV.VERSION_R1
 PHASES = ("G", "BASE", "CAPACITY")
 ALIASES = KR.ALIASES
-VARIANTS = CL.VARIANTS
+VARIANTS = CL.VARIANTS  # r1's; a run reads its own with ``variants_of(cfg)``
 INDEX = R.INDEX
-TAGS = (*KR.TAGS, "ORACLE_DECLARED", "FIVE_VARIANTS_SAME_START_AND_DRAWS")
-CODE = (*KR.CODE, "k1_component_loss.py", "k1_021_metrics.py", "k1_021_run.py")
+TAGS = (*KR.TAGS, "ORACLE_DECLARED", *RV.REVISIONS[RV.VERSION_R1]["tags"])  # r1's; a run reads ``tags_of(cfg)``
+CODE = (*KR.CODE, "k1_component_loss.py", "k1_021_metrics.py", "k1_021_run.py", "k1_021_revisions.py")
 STATES = ("NOT_STARTED", "STARTED", "FAILED", "LOCAL_VERIFIED", "SYNC_PENDING", "REMOTE_VERIFIED")
 StopRun, NotReady, redact = KR.StopRun, KR.NotReady, KR.redact
 HEX40, HEX64 = re.compile(r"[0-9a-f]{40}"), re.compile(r"[0-9a-f]{64}")
@@ -70,6 +82,7 @@ class Run021(KR.RefineRun):
     that wait for an upload."""
 
     exp020: object = None
+    r1_folder: object = None
     local: bool = False
     selectors: dict = field(default_factory=dict)
     sync_pending: set = field(default_factory=set)
@@ -152,17 +165,57 @@ EXPECTED_CASE = ("k_patch_voxels", "F_voxels", "alpha_core_voxels", "cavity_roi_
                  "contrast_post")
 
 
+R1_PARENT_KEYS = ("backend_sha", "drive_run", "run_tag", "version", "scores_file", "scores_sha256", "device", "role")
+
+
+def revision_roles(cfg):
+    """The revision table of a config (``k1_021_revisions``), read from its version only."""
+    return RV.revision_spec(cfg["version"])
+
+
+def variants_of(cfg):
+    """The variants a run trains, in order: r1's five, r2's six."""
+    return revision_roles(cfg)["order"]
+
+
+def tags_of(cfg):
+    """The run's tags: 020's, the oracle declaration and the revision's own."""
+    return (*KR.TAGS, "ORACLE_DECLARED", *revision_roles(cfg)["tags"])
+
+
+def validate_run_tag(cfg, run_tag):
+    """020's pattern and prefix rule, then the revision's: r2 takes exactly its registered tag; r1 keeps the prefix
+    rule but may not take a tag registered to another revision (card A5.2: no tag matched by its prefix only)."""
+    KR.validate_run_tag(cfg, run_tag)
+    revision = revision_roles(cfg)["revision"]
+    exact = RUN_TAGS.get(revision)
+    if exact is not None and run_tag != exact:
+        raise ValueError(f"RUN_TAG of {revision} must be exactly {exact}")
+    if exact is None and run_tag in RUN_TAGS.values():
+        raise ValueError(f"RUN_TAG {run_tag} is registered to another revision")
+    return run_tag
+
+
 def validate_raw(raw):
-    """The 021 file itself: exact keys and types, the card's variants, coefficients, trace steps and gates. A change
-    needs a new version and RUN_TAG."""
+    """The 021 file itself: exact keys and types, the revision's variants (one table, ``k1_021_revisions``),
+    coefficients, trace steps and gates. A change needs a new version and RUN_TAG."""
     p = []
     if not _keys(p, raw, TOP, "$"):
         raise ValueError(f"The EXP-2026-021 config is malformed: {p}")
-    if raw["experiment"] != "EXP-2026-021" or raw["version"] != VERSION or raw["card"] != (
-            "experiments/registry/EXP-2026-021.md"):
-        p.append("experiment, version or card")
-    if raw["run_prefix"] != "EXP-2026-021_" or not str(raw["run_tag"]).startswith(raw["run_prefix"]):
+    if raw["experiment"] != "EXP-2026-021" or not isinstance(raw["version"], str) or (
+            raw["version"] not in RV.REVISIONS) or raw["card"] != "experiments/registry/EXP-2026-021.md":
+        raise ValueError(f"The EXP-2026-021 config differs from the card in: experiment, version or card "
+                         f"(known versions {sorted(RV.REVISIONS)})")
+    roles = RV.revision_spec(raw["version"])
+    second = roles["revision"] != "r1"
+    tag, exact = str(raw["run_tag"]), RUN_TAGS.get(roles["revision"])
+    if raw["run_prefix"] != "EXP-2026-021_" or not isinstance(raw["run_tag"], str) or not tag.startswith(
+            raw["run_prefix"]):
         p.append("run prefix or tag")
+    elif exact is not None and tag != exact:
+        p.append(f"the run tag of {roles['revision']} is exactly {exact}")
+    elif exact is None and tag in RUN_TAGS.values():
+        p.append("the run tag is registered to another revision")
     for name in ("card_revision", "approved", "scope"):
         if not isinstance(raw[name], str) or not raw[name]:
             p.append(f"{name} must be a nonempty text")
@@ -176,7 +229,17 @@ def validate_raw(raw):
             p.append("inherit.from or inherit.sha256_lf")
         if tuple(i["blocks"]) != INHERITED or tuple(i["parent_blocks"]) != ("k1", "pilot", "dataset"):
             p.append("inherited blocks")
-    if _keys(p, raw["parent"], ("exp020",), "$.parent"):
+    if _keys(p, raw["parent"], ("exp020", "r1") if second else ("exp020",), "$.parent"):
+        if second and _keys(p, raw["parent"]["r1"], R1_PARENT_KEYS, "$.parent.r1"):
+            r1 = raw["parent"]["r1"]
+            if not HEX40.fullmatch(str(r1["backend_sha"])) or not HEX64.fullmatch(str(r1["scores_sha256"])):
+                p.append("parent.r1 hashes")
+            if (r1["version"] != RV.VERSION_R1 or not isinstance(r1["run_tag"], str)
+                    or not r1["run_tag"].startswith(raw["run_prefix"]) or r1["run_tag"] in RUN_TAGS.values()
+                    or r1["drive_run"] != ["EXP-2026-021", r1["run_tag"]]):
+                p.append("parent.r1 run (an r1 run folder, read only)")
+            if not all(isinstance(r1[k], str) and r1[k] for k in ("scores_file", "device", "role")):
+                p.append("parent.r1 scores_file, device and role must be nonempty texts")
         e = raw["parent"]["exp020"]
         if _keys(p, e, ("backend_sha", "drive_run", "run_tag", "version", "scores_file", "scores_sha256", "device",
                         "base_units", "role"), "$.parent.exp020"):
@@ -187,15 +250,25 @@ def validate_raw(raw):
             if not _is_int(e["base_units"]) or e["base_units"] != 8:
                 p.append("parent.exp020.base_units must be the integer 8")
     v = raw["variants"]
-    if _keys(p, v, ("order", "mode", "mask_loss", "image_loss", "candidates", "controls", "selection_order",
-                    "comparators", "start"), "$.variants"):
-        if tuple(v["order"]) != VARIANTS or v["mode"] != {k: CL._TABLE[k][0] for k in VARIANTS}:
+    variant_keys = ("order", "mode", "mask_loss", "image_loss", "candidates", "controls", "selection_order",
+                    "comparators", "start") + (("shell_gradient", "also_against") if second else ())
+    if _keys(p, v, variant_keys, "$.variants"):
+        if not isinstance(v["order"], list) or tuple(v["order"]) != roles["order"] or v["mode"] != RV.modes(
+                raw["version"]):
             p.append("variants order or mode")
-        if (tuple(v["candidates"]) != KM21.J_VARIANTS or tuple(v["controls"]) != KM21.R_VARIANTS
-                or tuple(v["selection_order"]) != KM21.J_VARIANTS or v["comparators"] != KM21.R_OF):
+        if (not all(isinstance(v[k], list) for k in ("candidates", "controls", "selection_order"))
+                or tuple(v["candidates"]) != roles["candidates"] or tuple(v["controls"]) != roles["controls"]
+                or tuple(v["selection_order"]) != roles["candidates"] or v["comparators"] != roles["comparators"]):
             p.append("variant roles")
-        if v["mask_loss"] != {"R0": "CE0", "J0": "CE0", "R1": "CEbal", "J1": "CEbal", "J2": "CEbal"}:
+        if v["mask_loss"] != RV.mask_losses(raw["version"]):
             p.append("variants mask_loss")
+        if not isinstance(v["image_loss"], dict) or tuple(v["image_loss"]) != roles["order"] or not all(
+                isinstance(text, str) and text for text in v["image_loss"].values()):
+            p.append("variants image_loss (one text per variant, in order)")
+        if second and v["shell_gradient"] != roles["shell_gradient"]:
+            p.append("variants shell_gradient: J2 kept and J3 detached, nothing else (card A5.1)")
+        if second and v["also_against"] != roles["also_against"]:
+            p.append("variants also_against (card A5.2 item 2: J3 against J1 reported)")
     loss = raw["loss"]
     if _keys(p, loss, ("piece_weight", "contrast_weight", "ce0", "cebal", "mse", "contrast", "ce_pieces",
                        "contrast_pieces", "both_off"), "$.loss") and (
@@ -270,11 +343,28 @@ def effective_config(raw, cfg020):
     return cfg
 
 
-def load_config(repo_root="."):
-    """The effective 021 config: the strict 021 file, EXP-2026-020's config checked by its LF SHA-256 and its own
-    validator, and the inherited blocks."""
+def config_path(revision="r1"):
+    """The registered config of a revision (``r1`` or ``r2``); any other name is refused (card A5.2: no free path)."""
+    if not isinstance(revision, str) or revision not in CONFIGS:
+        raise ValueError(f"unknown EXP-2026-021 revision {revision!r}: one of {sorted(CONFIGS)}")
+    return CONFIGS[revision]
+
+
+def revision_of_path(repo_root, path):
+    """The revision whose registered config ``path`` is (resolved against ``repo_root``); None for any other path."""
+    repo, wanted = Path(repo_root).resolve(), Path(path)
+    wanted = (wanted if wanted.is_absolute() else Path.cwd() / wanted).resolve()
+    return next((revision for revision, relative in CONFIGS.items() if (repo / relative).resolve() == wanted), None)
+
+
+def load_config(repo_root=".", revision="r1"):
+    """The effective 021 config of a revision (r1 by default): the strict file, its version checked against the
+    revision, EXP-2026-020's config checked by its LF SHA-256 and its own validator, and the inherited blocks."""
     repo = Path(repo_root)
-    raw = validate_raw(strict_json((repo / CONFIG).read_text(encoding="utf-8")))
+    relative = config_path(revision)
+    raw = validate_raw(strict_json((repo / relative).read_text(encoding="utf-8")))
+    if raw["version"] != RV.version_of(revision):
+        raise ValueError(f"{relative} states version {raw['version']}, not {revision}'s {RV.version_of(revision)}")
     parent = repo / raw["inherit"]["from"]
     if KR.lf_sha256(parent) != raw["inherit"]["sha256_lf"]:
         raise ValueError("EXP-2026-020's config differs from the LF SHA-256 the 021 config pins")
@@ -296,35 +386,62 @@ def output_key(variant, alias, noise, base):
 
 def spec_of(cfg, variant):
     return CL.variant_spec(variant, piece_weight=cfg["loss"]["piece_weight"],
-                           contrast_weight=cfg["loss"]["contrast_weight"])
+                           contrast_weight=cfg["loss"]["contrast_weight"], version=cfg["version"])
 
 
 def planned_keys(cfg):
-    """Every unit of the run, in order (handoff §4.6: the locked key set)."""
+    """Every unit of the run, in order (handoff §4.6: the locked key set); the variants are the revision's."""
+    variants = variants_of(cfg)
     keys = [("lock", "geometry"), ("lock", "inputs021"), ("parent", "exp020_scores"), ("check", "base_source")]
     keys += [("reference", a) for a in ALIASES]
     keys += [("base", KR.base_key(a, s)) for a in ALIASES for s in all_seeds(cfg)]
     keys += [("check", "compose"), ("check", "zero_residual"), ("check", "base_cavity"), ("lock", "compute")]
-    keys += [("train", v) for v in VARIANTS]
-    keys += [("output", output_key(v, a, n, b)) for v in VARIANTS for a in ALIASES for n, b in output_pairs(cfg)]
+    keys += [("train", v) for v in variants]
+    keys += [("output", output_key(v, a, n, b)) for v in variants for a in ALIASES for n, b in output_pairs(cfg)]
     keys += [("decision", "capacity")]
     return keys
 
 
+def plan_counts(cfg):
+    """The counts derived from the key list (card A5.2 item 3), never typed in."""
+    keys, pairs, variants = planned_keys(cfg), output_pairs(cfg), variants_of(cfg)
+    if len(set(keys)) != len(keys):
+        raise ValueError("the planned keys are not unique")
+    primary = [pair for pair in pairs if KR.is_primary(cfg, *pair)]
+    outputs = [key for kind, key in keys if kind == "output"]
+    return {"planned_units": len(keys), "outputs": len(outputs),
+            "primary_outputs": len(variants) * len(ALIASES) * len(primary),
+            "traced_outputs": len(variants) * len(ALIASES) * len(primary),
+            "rows_with_bases": len(outputs) + sum(kind == "base" for kind, _ in keys),
+            "trained_variants": sum(kind == "train" for kind, _ in keys)}
+
+
+def check_plan_counts(cfg):
+    """The derived counts against the revision's expected ones (r1 74/50/30/58/5, r2 85/60/36/68/6), only for the
+    card's own pairs and seeds; a toy config with other pairs is not checked."""
+    counts, expected = plan_counts(cfg), revision_roles(cfg)["counts"]
+    standard = (output_pairs(cfg) == [(11, 11), (22, 22), (33, 33), (44, 44), (11, 44)]
+                and all_seeds(cfg) == [11, 22, 33, 44])
+    if standard and counts != expected:
+        raise ValueError(f"the plan's counts {counts} differ from {revision_roles(cfg)['revision']}'s {expected}")
+    return counts
+
+
 def plan(cfg, identity=None):
-    """The plan: planned keys, counts, roles and the rules for branches that may not run."""
+    """The plan: planned keys, counts (derived from the keys and checked against the revision), roles and the rules
+    for branches that may not run."""
     keys = planned_keys(cfg)
     pairs = output_pairs(cfg)
-    primary = [pair for pair in pairs if KR.is_primary(cfg, *pair)]
-    return {"run_tag": cfg["run_tag"], "version": cfg["version"], "cases": list(ALIASES), "variants": list(VARIANTS),
-            "planned": [f"{kind}|{key}" for kind, key in keys], "planned_units": len(keys),
-            "base_units": len(ALIASES) * len(all_seeds(cfg)), "trained_variants": len(VARIANTS),
+    variants = variants_of(cfg)
+    counts = check_plan_counts(cfg)
+    return {"run_tag": cfg["run_tag"], "version": cfg["version"], "cases": list(ALIASES), "variants": list(variants),
+            "planned": [f"{kind}|{key}" for kind, key in keys], "planned_units": counts["planned_units"],
+            "base_units": len(ALIASES) * len(all_seeds(cfg)), "trained_variants": counts["trained_variants"],
             "updates_per_variant": cfg["training"]["updates"],
             "output_pairs_noise_base": [list(pair) for pair in pairs],
-            "outputs": len(VARIANTS) * len(ALIASES) * len(pairs),
-            "primary_outputs": len(VARIANTS) * len(ALIASES) * len(primary), "traced_outputs":
-                len(VARIANTS) * len(ALIASES) * len(primary), "trace_steps": cfg["trace"]["steps"],
-            "rows_with_bases": len(VARIANTS) * len(ALIASES) * len(pairs) + len(ALIASES) * len(all_seeds(cfg)),
+            "outputs": counts["outputs"], "primary_outputs": counts["primary_outputs"],
+            "traced_outputs": counts["traced_outputs"], "trace_steps": cfg["trace"]["steps"],
+            "rows_with_bases": counts["rows_with_bases"],
             "not_run_rules": [
                 ("the 8 bases are copied from EXP-2026-020's run when all verify, else all 8 are regenerated once "
                  "(check|base_source names which); never mixed"),
@@ -344,7 +461,7 @@ def build_identity(cfg, frozen, run_tag, repo, parents, *, local=False):
     repo = Path(repo)
     git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=False)
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=False)
-    identity = {"experiment": cfg["experiment"], "version": VERSION, "run_tag": run_tag,
+    identity = {"experiment": cfg["experiment"], "version": cfg["version"], "run_tag": run_tag,
                 "config_sha256": R._json_sha(cfg),
                 "frozen_sha256": {name: R._json_sha(value) for name, value in sorted(frozen.items())},
                 "code_sha256": {f"rhuh_synthesis/{name}": KR.lf_sha256(repo / "rhuh_synthesis" / name) for name in CODE
@@ -352,7 +469,7 @@ def build_identity(cfg, frozen, run_tag, repo, parents, *, local=False):
                 "git_sha": git.stdout.strip() if git.returncode == 0 else None,
                 "git_dirty": bool(dirty.stdout.strip()) if dirty.returncode == 0 else None,
                 "parents": dict(sorted(parents.items())), "scope": cfg["scope"], "oracle": cfg["oracle"],
-                "tags": list(TAGS), "mode": "local" if local else "drive"}
+                "tags": list(tags_of(cfg)), "mode": "local" if local else "drive"}
     identity["identity_sha256"] = R._json_sha(identity)
     return identity
 
@@ -388,10 +505,10 @@ def read_index(path):
 
 
 def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record, k1_drive, exp020, grid,
-              resume=False, say=print, hardware=None, local=False):
+              resume=False, say=print, hardware=None, local=False, r1_folder=None):
     """The run state with its identity, plan, index and session file. A new run refuses an output with files; a
-    resumed one fetches the identity and index and refuses another identity."""
-    KR.validate_run_tag(cfg, run_tag)
+    resumed one fetches the identity and index and refuses another identity (another revision, config, tag or code)."""
+    validate_run_tag(cfg, run_tag)
     output = Path(output).resolve()
     if not resume and output.exists() and any(output.iterdir()):
         raise FileExistsError("RUN_TAG already has local results: keep them, choose a new RUN_TAG or resume")
@@ -400,7 +517,7 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record
     state = Run021(cfg=cfg, frozen=frozen, run_tag=run_tag, output=output, drive=drive, repo=Path(repo),
                    identity=identity, data_root=Path(data_root), k1_record=k1_record, k1_drive=k1_drive,
                    grid=dict(grid), say=say, resumed=bool(resume), hardware=dict(hardware or {}), exp020=exp020,
-                   local=bool(local))
+                   local=bool(local), r1_folder=r1_folder)
     files = []
     if resume:
         stored = json.loads(R._local(state, "identity.json").read_text(encoding="utf-8"))
@@ -453,15 +570,16 @@ def _k1_record(path, parent):
 
 
 def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive/MyDrive/RHUH-GBM",
-            local_root="/content/k1_021", say=print):
-    """Colab: K1's record and EXP-2026-020's run folder read only, then the new run folder (a real Drive write
-    first), config, identity and plan. Nothing is loaded on the GPU here."""
+            local_root="/content/k1_021", say=print, revision="r1"):
+    """Colab: K1's record and EXP-2026-020's run folder read only (r2 also r1's run folder, for the descriptive J2
+    table), then the new run folder (a real Drive write first), config, identity and plan. Nothing is loaded on the
+    GPU here. ``revision`` picks the registered config (r1 by default)."""
     from .drive_api import DriveInventory, DriveRun
 
     repo = Path(repo_root).resolve()
-    cfg = load_config(repo)
+    cfg = load_config(repo, revision)
     frozen = R.load_frozen(repo, cfg)
-    KR.validate_run_tag(cfg, run_tag)
+    validate_run_tag(cfg, run_tag)
     local_root = Path(local_root).resolve()
     inventory = DriveInventory(api)
     base, expect, parent = tuple(cfg["output"]["drive_base"]), tuple(cfg["output"]["expect_in_base"]), cfg["parent"]
@@ -472,6 +590,11 @@ def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive
     say("Parent (read only): EXP-2026-020's run folder")
     exp020 = DriveRun.open(api, base, tuple(parent["exp020"]["drive_run"]), local_root / "_exp020_read_only",
                            expect_in_base=expect, inventory=inventory)
+    r1_folder = None
+    if "r1" in parent:
+        say("Parent (read only): EXP-2026-021 r1's run folder (its scores, for the descriptive J2 table only)")
+        r1_folder = DriveRun.open(api, base, tuple(parent["r1"]["drive_run"]), local_root / "_r1_read_only",
+                                  expect_in_base=expect, inventory=inventory)
     data_root = Path(drive_rhuh) / "synthesis" / "EXP-2026-001"
     if not (data_root / "split" / "split.json").is_file():
         raise FileNotFoundError("The RHUH EXP-2026-001 folder is not reachable through the mount")
@@ -482,18 +605,18 @@ def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive
     return new_state(cfg=cfg, frozen=frozen, run_tag=run_tag, output=local_root / run_tag, drive=drive, repo=repo,
                      data_root=data_root, k1_record=k1_record, k1_drive=k1, exp020=exp020,
                      grid={"crop_mm": representation["crop_mm"], "out_px": representation["out_px"]},
-                     resume=resume, say=say, hardware=R.gpu_information())
+                     resume=resume, say=say, hardware=R.gpu_information(), r1_folder=r1_folder)
 
 
 def prepare_local(*, repo_root, run_tag, data_root, k1_record_path, output_root, resume=False, exp020_root=None,
-                  say=print):
+                  say=print, revision="r1", r1_root=None):
     """The declared local mode for phase G on a machine holding the data: no Drive, LOCAL_VERIFIED only. Without
     ``exp020_root`` (a local copy of 020's run folder with its lock) the comparison with 020's geometry lock is
     NOT_CHECKED_LOCAL; the Colab run always makes it."""
     repo = Path(repo_root).resolve()
-    cfg = load_config(repo)
+    cfg = load_config(repo, revision)
     frozen = R.load_frozen(repo, cfg)
-    KR.validate_run_tag(cfg, run_tag)
+    validate_run_tag(cfg, run_tag)
     k1_record = _k1_record(k1_record_path, cfg["parent"])
     data_root = Path(data_root)
     if not (data_root / "split" / "split.json").is_file():
@@ -504,7 +627,8 @@ def prepare_local(*, repo_root, run_tag, data_root, k1_record_path, output_root,
                      data_root=data_root, k1_record=k1_record, k1_drive=None,
                      exp020=None if exp020_root is None else LocalFolder(exp020_root),
                      grid={"crop_mm": representation["crop_mm"], "out_px": representation["out_px"]},
-                     resume=resume, say=say, hardware={"device": "cpu", "total_gib": None}, local=True)
+                     resume=resume, say=say, hardware={"device": "cpu", "total_gib": None}, local=True,
+                     r1_folder=None if r1_root is None else LocalFolder(r1_root))
 
 
 def publish(state, paths):
@@ -1122,7 +1246,7 @@ def train_one(state, variant, batch_of, device, flags):
 
     cfg, t = state.cfg, state.cfg["training"]
     spec = spec_of(cfg, variant)
-    earlier = [_entry_json(state, "train", v) for v in VARIANTS if R._complete(state, "train", v)]
+    earlier = [_entry_json(state, "train", v) for v in variants_of(cfg) if R._complete(state, "train", v)]
     R._done(state, "train", variant, None, "STARTED")
     model = build_refiner(cfg["refiner"]["width"], seed=t["seed"]).to(device)
     start = state_sha256(model)
@@ -1145,8 +1269,9 @@ def train_one(state, variant, batch_of, device, flags):
     digest = save_checkpoint(state.output / checkpoint, model, optimizer, step=t["updates"], arm=variant,
                              identity=state.identity["identity_sha256"])
     reloaded, meta = load_checkpoint(state.output / checkpoint, width=cfg["refiner"]["width"], device=device)
-    if not same_weights(model, reloaded) or meta["step"] != t["updates"] or meta["arm"] != variant:
-        raise StopRun(f"{variant}: the checkpoint reload differs from the trained weights")
+    if (not same_weights(model, reloaded) or meta["step"] != t["updates"] or meta["arm"] != variant
+            or meta["identity"] != state.identity["identity_sha256"]):
+        raise StopRun(f"{variant}: the checkpoint reload differs from the trained weights or the run's identity")
     record = {"variant": variant, "mode": spec["mode"], "spec": spec, "updates": int(t["updates"]),
               "seconds": seconds, "parameters": parameter_count(model), "start_sha256": start,
               "final_sha256": state_sha256(model), "draw_sha256": draws, "checkpoint": checkpoint,
@@ -1264,13 +1389,29 @@ def sample_output(state, model, tensors, alphas, trained, variant, alias, noise,
     return unit
 
 
+def load_trained(state, variant, device):
+    """A trained variant's checkpoint for sampling, after checking it is this run's (card A5.2 item 4: never a
+    checkpoint of another revision or run): the file's SHA-256 is the recorded one and the checkpoint names this
+    variant, its update count and this run's identity."""
+    from .k1_joint_refine_model import load_checkpoint
+
+    trained = _entry_json(state, "train", variant)
+    path = R._local(state, trained["checkpoint"])
+    if file_sha256(path) != trained["checkpoint_sha256"]:
+        raise StopRun(f"{variant}: the checkpoint file differs from its recorded SHA-256")
+    model, meta = load_checkpoint(path, width=state.cfg["refiner"]["width"], device=device)
+    if (meta["arm"] != variant or meta["step"] != state.cfg["training"]["updates"]
+            or meta["identity"] != state.identity["identity_sha256"]):
+        raise StopRun(f"{variant}: the checkpoint belongs to another variant, budget or run identity")
+    return trained, model
+
+
 def phase_capacity(state):
-    """Train R0, J0, R1, J1, J2 (same start, draws, lock and budget), sample every case at every (noise, base) pair,
-    then score from the saved files and decide."""
+    """Train the revision's variants (r1: R0, J0, R1, J1, J2; r2: and J3) from the same start, draws, lock and budget,
+    sample every case at every (noise, base) pair, then score from the saved files and decide."""
     import torch
 
     from .joint_pixel3d import cosine_schedule
-    from .k1_joint_refine_model import load_checkpoint
 
     _require_inputs(state)
     cfg = state.cfg
@@ -1284,15 +1425,14 @@ def phase_capacity(state):
     tensors = case_tensors(state, device)
     batch_of = batch_builder(tensors, cfg["base"]["seeds"])
     alphas = cosine_schedule(cfg["refiner"]["timesteps"]).to(device)
-    for variant in VARIANTS:
+    for variant in variants_of(cfg):
         if not R._complete(state, "train", variant):
             try:
                 train_one(state, variant, batch_of, device, flags)
             except Exception as error:
                 _mark_failed(state, "train", variant, None, redact(f"{type(error).__name__}: {error}")[:300])
                 raise
-        trained = _entry_json(state, "train", variant)
-        model, _ = load_checkpoint(R._local(state, trained["checkpoint"]), width=cfg["refiner"]["width"], device=device)
+        trained, model = load_trained(state, variant, device)
         for alias in ALIASES:
             for noise, base_seed in output_pairs(cfg):
                 key = output_key(variant, alias, noise, base_seed)
@@ -1323,13 +1463,19 @@ def phase_capacity(state):
     names = {"scores": f"scores_session{state.session}.json", "traces": f"traces_session{state.session}.json",
              "descriptive": f"descriptive_session{state.session}.json",
              "decision": f"decision_session{state.session}.json"}
+    if "diagnostics" in result:  # r2 (card A5.3)
+        names["diagnostics"] = f"diagnostics_session{state.session}.json"
     written = {name: R._unique(state, relative) for name, relative in names.items()}
     paths = [R._write_json(state, written["scores"], result["rows"]),
              R._write_json(state, written["traces"], result["traces"]),
              R._write_json(state, written["descriptive"], result["descriptive"]),
              R._write_json(state, written["decision"], result["decision"])]
+    extra = {}
+    if "diagnostics" in result:
+        paths.append(R._write_json(state, written["diagnostics"], result["diagnostics"]))
+        extra["diagnostics"] = written["diagnostics"]
     R._done(state, "decision", "capacity", written["decision"], "COMPLETE", decision=result["decision"]["decision"],
-            scores=written["scores"], traces=written["traces"], descriptive=written["descriptive"])
+            scores=written["scores"], traces=written["traces"], descriptive=written["descriptive"], **extra)
     paths += write_output_figures(state, result)
     publish(state, paths)
     state.summary = result
@@ -1370,28 +1516,34 @@ def score_folder(root, *, fetch=None):
     root = Path(root)
     fetch = fetch or (lambda relative: root / relative)
     cfg = _json_at(fetch, "config.json")["EXP-2026-021"]
+    roles = RV.revision_spec(cfg["version"])  # the run's own revision, from its snapshot (card A5.2 item 4)
+    variants, second = roles["order"], roles["revision"] != "r1"
     rule, rule021 = cfg["evaluation"], cfg["evaluation_021"]
     index = read_index(fetch(INDEX))
 
     def complete(kind, key):
         return index.get((kind, str(key)), {}).get("status") in ("COMPLETE", "LOCKED")
 
-    empty = {"rows": [], "traces": {}, "descriptive": {}}
+    def stop(**reason):
+        out = {"rows": [], "traces": {}, "descriptive": {},
+               "decision": KM21.run_reading([], None, rule, rule021, roles=roles, **reason)}
+        if second:
+            out["diagnostics"] = {"status": "NOT_SCORED", "reason": next(iter(reason.values()))}
+        return out
+
     if not complete("lock", "geometry"):
-        return {**empty, "decision": KM21.run_reading([], None, rule, rule021, blocked="phase G has no lock")}
+        return stop(blocked="phase G has no lock")
     lock = _json_at(fetch, index[("lock", "geometry")]["path"])
     if lock["inputs"]["status"] != "READY":
-        return {**empty, "decision": KM21.run_reading([], None, rule, rule021,
-                                                      inconclusive="; ".join(lock["inputs"]["reasons"]))}
+        return stop(inconclusive="; ".join(lock["inputs"]["reasons"]))
     if not complete("lock", "inputs021"):
-        return {**empty, "decision": KM21.run_reading([], None, rule, rule021, blocked="the 021 input checks are missing")}
+        return stop(blocked="the 021 input checks are missing")
     inputs = _json_at(fetch, index[("lock", "inputs021")]["path"])
     if inputs["status"] != "READY":
-        return {**empty, "decision": KM21.run_reading([], None, rule, rule021,
-                                                      blocked="BLOCKED_INPUT_DRIFT: " + "; ".join(inputs["problems"]))}
+        return stop(blocked="BLOCKED_INPUT_DRIFT: " + "; ".join(inputs["problems"]))
     problems = []
     for kind, key in (("check", "compose"), ("check", "zero_residual"), ("check", "base_cavity"),
-                      ("check", "base_source"), *[("train", v) for v in VARIANTS]):
+                      ("check", "base_source"), *[("train", v) for v in variants]):
         if not complete(kind, key):
             problems.append(f"{kind} {key} is missing")
     source = index.get(("check", "base_source"), {}).get("source")
@@ -1407,13 +1559,21 @@ def score_folder(root, *, fetch=None):
     if complete("check", "base_cavity"):
         stored_cavity = {(row["alias"], row["base_seed"]): row["status"]
                          for row in _json_at(fetch, index[("check", "base_cavity")]["path"])["rows"]}
-    trained = {v: _json_at(fetch, index[("train", v)]["path"]) for v in VARIANTS if complete("train", v)}
+    trained = {v: _json_at(fetch, index[("train", v)]["path"]) for v in variants if complete("train", v)}
     starts = {t["start_sha256"] for t in trained.values()}
     draws = {t["draw_sha256"] for t in trained.values()}
     if len(starts) > 1 or len(draws) > 1:
         problems.append("the variants differ in initial weights or draws")
+    if second:  # card A5.2 item 4 and A5.4.3: each variant trained with its revision's spec, its log kept
+        for variant, record in trained.items():
+            if record.get("spec") != _plain(spec_of(cfg, variant)):
+                problems.append(f"train {variant}: trained with another spec than r2's (mode, weights or shell "
+                                "gradient)")
+            if not record.get("log"):
+                problems.append(f"train {variant}: its training log is missing")
     devices = sorted({t["compute_flags"]["device"] for t in trained.values()})
     rows, traces, descriptive = [], {}, {"outputs": [], "swapped": {}, "base_dependence": {}}
+    images, cases = {}, {}  # r2's diagnostics: the J1/J2/J3 primary images and each case's masks
     for alias in ALIASES:
         meta = lock["cases"][alias]
         g = _npz_at(fetch, meta["npz"])
@@ -1426,6 +1586,11 @@ def score_folder(root, *, fetch=None):
                   "components": record["components"], "component_masks": list(g["components"]),
                   "shells": list(g["shells"]), "spacing": record["spacing_zyx_mm"], "rule": rule,
                   "case_status": record["case_status"]}
+        if second:
+            loss_shells = CL.case_selectors(record["components"], list(g["components"]), list(g["shells"]),
+                                            g["alpha"], g["valid"])[0]["contrast_shells"]
+            cases[alias] = {"post": g["post"], "valid": g["valid"], "edit": g["edit"], "rim": g["rim"],
+                            "level": record["level"], "pieces": list(g["components"]), "shells": loss_shells}
         bases = {}
         for seed in all_seeds(cfg):
             if not complete("base", KR.base_key(alias, seed)):
@@ -1445,7 +1610,7 @@ def score_folder(root, *, fetch=None):
                     stored_cavity.get((alias, int(seed))) != row["cavity_guard"]["base_status"]):
                 problems.append(f"base {KR.base_key(alias, seed)}: the cavity status differs from the one scored "
                                 "before training")
-        for variant in VARIANTS:
+        for variant in variants:
             outputs = {}
             for noise, base_seed in output_pairs(cfg):
                 key = output_key(variant, alias, noise, base_seed)
@@ -1473,10 +1638,12 @@ def score_folder(root, *, fetch=None):
                         or not np.array_equal(out["labels"][~out["edit"]], g["scaffold"][~out["edit"]])):
                     problems.append(f"{key}: the image or labels do not rebuild from residual + base and the scaffold")
                 outputs[(noise, base_seed)] = out
-                row = KM21.score_output021(variant=variant, rule021=rule021, noise_seed=noise, base_seed=base_seed,
-                                           image=out["image"], labels=out["labels"], base=base, base_mae=base_mae,
-                                           **common)
+                row = KM21.score_output021(variant=variant, rule021=rule021, roles=roles, noise_seed=noise,
+                                           base_seed=base_seed, image=out["image"], labels=out["labels"], base=base,
+                                           base_mae=base_mae, **common)
                 rows.append(row)
+                if second and primary and variant in KM21.DIAGNOSTIC_VARIANTS:
+                    images[(variant, alias, int(base_seed))] = out["image"]
                 if primary and TRACE_KEYS <= set(out):
                     traces[key] = KM21.trace_readings(out, base, g["alpha"], g["post"], record["components"],
                                                       list(g["components"]), list(g["shells"]), alias=alias)
@@ -1498,10 +1665,14 @@ def score_folder(root, *, fetch=None):
     if source == "REGENERATE":
         flags.append("BASES_REGENERATED")
     decision = KM21.run_reading(rows, rows020, rule, rule021, blocked="; ".join(problems) if problems else None,
-                                cache_reused=source == "EXP020_CACHE", flags=flags)
+                                cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles)
     decision["devices"] = devices
     decision["base_source"] = source
-    return {"rows": rows, "traces": traces, "descriptive": descriptive, "decision": decision}
+    result = {"rows": rows, "traces": traces, "descriptive": descriptive, "decision": decision}
+    if second:
+        result["diagnostics"] = {**KM21.r2_diagnostics(rows, images, cases, rule021),
+                                 "decision_table": KM21.decision_table(rows, decision, rule, rule021, roles)}
+    return result
 
 
 def nifti_differences(root, index):
@@ -1552,7 +1723,13 @@ def rescore_folder(root):
     if entry is None:
         return {"equal": None, "differences": ["no stored decision"], "decision": result["decision"]["decision"]}
     differences = nifti_differences(root, index)
-    for name, stored_name in (("rows", "scores"), ("traces", "traces"), ("descriptive", "descriptive")):
+    parts = [("rows", "scores"), ("traces", "traces"), ("descriptive", "descriptive")]
+    if "diagnostics" in result or "diagnostics" in entry:  # r2: the stored diagnostics must exist and agree
+        if "diagnostics" not in entry or "diagnostics" not in result:
+            differences.append("diagnostics: stored and recomputed runs disagree on having them")
+        else:
+            parts.append(("diagnostics", "diagnostics"))
+    for name, stored_name in parts:
         stored = json.loads((root / entry[stored_name]).read_text(encoding="utf-8"))
         differences += KR.compare_readings(result[name], stored, tolerance=tolerance, path=name)
     stored = json.loads((root / entry["path"]).read_text(encoding="utf-8"))
@@ -1616,9 +1793,11 @@ def metric(name, values, attempted, *, reason_na="NOT_EVALUABLE"):
             "passed": passed, "na": len(values) - evaluable, "value": value, "reason": reason}
 
 
-def variant_metrics(reading):
+def variant_metrics(reading, roles=None):
     """Per variant: the gates and guards over its primary outputs (3 per case for the case gates, 6 for the guards),
-    from the variant reading. A variant without a reading (run-level BLOCKED before scoring) has 0 complete units."""
+    from the variant reading. A variant without a reading (run-level BLOCKED before scoring) has 0 complete units.
+    ``roles`` is the run's revision table (r1's by default)."""
+    roles = RV.revision_spec(RV.VERSION_R1) if roles is None else roles
     guards = reading.get("guards") or {}
     out = {}
     for name, key in (("p1_label_gate", "positive_label_pass"), ("n1_negative_gate", "negative_pass"),
@@ -1627,10 +1806,10 @@ def variant_metrics(reading):
     names = ("base", "j0", "cavity_absolute", "cavity_relative")
     for name in names:
         values = [g.get(name) for g in guards.values()]
-        if name == "j0" and reading.get("variant") not in KM21.PREVIOUS:
+        if name == "j0" and reading.get("variant") not in roles["previous"]:
             out[f"guard_{name}"] = {"metric": f"guard_{name}", "value": None, "reason": "NOT_APPLICABLE"}
             continue
-        if name.startswith("cavity") and reading.get("variant") in KM21.R_VARIANTS:
+        if name.startswith("cavity") and reading.get("variant") in roles["controls"]:
             out[f"guard_{name}"] = {"metric": f"guard_{name}", "value": None, "reason": "NOT_SCORED_FOR_R"}
             continue
         na = "CAVITY_GUARD_UNEVALUATED" if name == "cavity_relative" else "NOT_EVALUABLE"
@@ -1642,17 +1821,21 @@ def report_record(cfg, index, decision, *, sync_pending=(), confirmed=()):
     """``report.json`` (handoff §5): the unit states with their counts and keys, then per variant its decision, the
     rule's classification and every gate and guard as a metric object with its denominators."""
     states = unit_states(planned_keys(cfg), index, sync_pending=sync_pending, confirmed=confirmed)
+    roles = revision_roles(cfg)
     metrics = {}
     for variant, reading in (decision.get("variants") or {}).items():
         metrics[variant] = {"decision": reading.get("decision"), "classification": reading.get("classification"),
-                            **variant_metrics(reading)}
-    return {"units": states, "decision": decision.get("decision"), "selection": decision.get("selection"),
-            "drift": (decision.get("drift") or {}).get("status"), "metrics": metrics}
+                            **variant_metrics(reading, roles)}
+    out = {"units": states, "decision": decision.get("decision"), "selection": decision.get("selection"),
+           "drift": (decision.get("drift") or {}).get("status"), "metrics": metrics}
+    if roles["revision"] != "r1":
+        out.update(revision=roles["revision"], recovery=(decision.get("recovery") or {}).get("status"))
+    return out
 
 
 def _figure_panels(state, alias, noise, base_seed):
     found = [("base", KR.load_base(state, alias, base_seed), state.cases[alias]["scaffold"])]
-    for variant in VARIANTS:
+    for variant in variants_of(state.cfg):
         key = output_key(variant, alias, noise, base_seed)
         if not R._complete(state, "output", key):
             found.append((f"{variant} (missing)", None, None))
@@ -1663,8 +1846,9 @@ def _figure_panels(state, alias, noise, base_seed):
 
 
 def write_output_figures(state, result):
-    """Per case: generated-only axial panels (base and the five variants, primary seeds) and, separately, the real
-    PRE/POST/expert-label reference (``*_references_real``, never shown by ``show`` unless asked)."""
+    """Per case: generated-only axial panels (base and the revision's variants, primary seeds) and, separately, the
+    real PRE/POST/expert-label reference (``*_references_real``, never shown by ``show`` unless asked); r2 adds the
+    slice figures of card A5.3 (``write_slice_figures``)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -1674,11 +1858,11 @@ def write_output_figures(state, result):
     window, seeds = state.cfg["evaluation"]["window_f"], state.cfg["sampling"]["seeds"]
     colours = ListedColormap([(0, 0, 0, 0), (1.0, 0.85, 0.1, 0.55), (0.2, 0.6, 1.0, 0.55), (1.0, 0.2, 0.6, 0.8)])
     paths = []
+    rows_n = 1 + len(variants_of(state.cfg))
     for alias in ALIASES:
         case = state.cases[alias]
         z = KR.figure_point(case)[0]
-        fig, axes = plt.subplots(1 + len(VARIANTS), len(seeds), figsize=(3.0 * len(seeds), 2.9 * (1 + len(VARIANTS))),
-                                 squeeze=False)
+        fig, axes = plt.subplots(rows_n, len(seeds), figsize=(3.0 * len(seeds), 2.9 * rows_n), squeeze=False)
         for col, seed in enumerate(seeds):
             for row, (name, image, labels) in enumerate(_figure_panels(state, alias, seed, seed)):
                 ax = axes[row, col]
@@ -1710,8 +1894,72 @@ def write_output_figures(state, result):
         fig.tight_layout()
         paths.append(KR._save_figure(state, fig, f"{alias}_references_real"))
         plt.close(fig)
+    if revision_roles(state.cfg)["revision"] != "r1":
+        paths += write_slice_figures(state, result)
     for path in paths:
         R._done(state, "figure", Path(path).stem, R._rel(state, path), "COMPLETE")
+    return paths
+
+
+def slice_points(record, geometry):
+    """Card A5.3: the axial slices of a case's figures: through each eligible reference piece (its largest section)
+    and the slice with the largest cavity ROI. ``(tag, z)`` in that order, duplicates kept apart by their tag."""
+    points = []
+    for meta, mask in zip(record["components"], geometry["components"]):
+        if meta["eligible"]:
+            points.append((f"piece{meta['component']}", int(np.argmax(np.asarray(mask, bool).sum(axis=(1, 2))))))
+    cavity = np.asarray(geometry["cavity"], bool)
+    if cavity.any():
+        points.append(("cavity_max", int(np.argmax(cavity.sum(axis=(1, 2))))))
+    return points
+
+
+def write_slice_figures(state, result):
+    """r2, card A5.3: per case and slice (``slice_points``), one grey figure and one separate overlay figure, rows
+    base + every variant, columns the three primary seeds, the same window and coordinates for every arm. Generated
+    images only (the base is K1's); every seed is shown, failing ones too."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+
+    window, seeds = state.cfg["evaluation"]["window_f"], state.cfg["sampling"]["seeds"]
+    colours = ListedColormap([(0, 0, 0, 0), (1.0, 0.85, 0.1, 0.55), (0.2, 0.6, 1.0, 0.55), (1.0, 0.2, 0.6, 0.8)])
+    kappa = {(row["arm"], row["alias"], row["base_seed"]): row["cavity"]["kappa"] for row in result["rows"]
+             if row.get("primary") and row.get("finite") and row.get("cavity")}
+    lock = _entry_json(state, "lock", "geometry")
+    paths = []
+    for alias in ALIASES:
+        meta = lock["cases"][alias]
+        with np.load(R._local(state, meta["npz"])) as data:
+            geometry = {name: data[name] for name in ("components", "cavity", "edit")}
+        record = json.loads(R._local(state, meta["record"]).read_text(encoding="utf-8"))
+        level = record["level"]
+        panels = {seed: _figure_panels(state, alias, seed, seed) for seed in seeds}
+        for tag, z in slice_points(record, geometry):
+            for kind in ("grey", "overlay"):
+                rows_n = len(panels[seeds[0]])
+                fig, axes = plt.subplots(rows_n, len(seeds), figsize=(2.8 * len(seeds), 2.7 * rows_n), squeeze=False)
+                for col, seed in enumerate(seeds):
+                    for row, (name, image, labels) in enumerate(panels[seed]):
+                        ax = axes[row, col]
+                        ax.set_axis_off()
+                        if image is None:
+                            ax.set_title(name, fontsize=8)
+                            continue
+                        ax.imshow(KR._f_window(image[z], level, window), cmap="gray", vmin=0, vmax=1)
+                        if kind == "overlay":
+                            ax.imshow(np.asarray(labels[z]), cmap=colours, vmin=0, vmax=3, interpolation="nearest")
+                            if geometry["edit"][z].any():
+                                ax.contour(geometry["edit"][z], levels=[0.5], colors="white", linewidths=0.5)
+                        value = kappa.get((name, alias, seed))
+                        ax.set_title(f"{name} s{seed}" + ("" if value is None else f" kappa {value:.3f}"), fontsize=8)
+                fig.suptitle(f"EXP-2026-021 r2 {alias} {tag} z={z} ({kind}; window f {window}, same for every arm); "
+                             "generated images only", fontsize=9)
+                fig.tight_layout()
+                paths.append(KR._save_figure(state, fig, f"{alias}_{tag}_z{z:02d}_{kind}"))
+                plt.close(fig)
     return paths
 
 
@@ -1755,12 +2003,13 @@ def summarize(state):
     part builds (handoff §4.4: a failing report blocks the summary until it is rebuilt)."""
     rows = []
     try:
+        roles = revision_roles(state.cfg)
         if state.blocked:
             decision = KM21.run_reading([], None, state.cfg["evaluation"], state.cfg["evaluation_021"],
-                                        blocked=state.blocked)
+                                        blocked=state.blocked, roles=roles)
         elif state.stopped:
             decision = KM21.run_reading([], None, state.cfg["evaluation"], state.cfg["evaluation_021"],
-                                        inconclusive=state.stopped)
+                                        inconclusive=state.stopped, roles=roles)
         elif state.summary is not None:
             decision, rows = state.summary["decision"], state.summary["rows"]
         elif R._complete(state, "decision", "capacity"):
@@ -1774,7 +2023,8 @@ def summarize(state):
                                confirmed=confirmed)
         summary = {"run_tag": state.run_tag, "session": state.session, "decision": decision,
                    "timings": state.timings, "hardware": state.hardware, "mode": state.identity["mode"],
-                   "tags": list(TAGS), "units": {k: v for k, v in report["units"].items() if k != "states"}}
+                   "tags": list(tags_of(state.cfg)),
+                   "units": {k: v for k, v in report["units"].items() if k != "states"}}
         text = report_text(summary, rows)
         json.dumps([summary, report], allow_nan=False)
     except Exception as error:  # no official summary until the report builds; re-raised below
@@ -1799,6 +2049,106 @@ def summarize(state):
 def show(state, references=False):
     """Show the generated-only figures; the real-scan reference figures only with ``references``."""
     return KR.show(state, references=references)
+
+
+TABLE_COLUMNS = ("variant", "alias", "seed", "decision", "classification", "L", "L_margin", "kappa", "kappa_margin",
+                 "cavity_absolute", "cavity_relative", "mae_over_base", "mae_over_j0", "p1_id3_dice", "p1_label_pass",
+                 "p1_image_pass", "n1_id3_voxels", "failures")
+
+
+def decision_table_rows(state):
+    """The stored decision as the per-image table of card A5.3 (r2 stores it with the diagnostics; for r1 it is built
+    from the stored scores and decision). Empty before the decision exists."""
+    entry = state.completed.get(("decision", "capacity"))
+    if entry is None or entry.get("status") != "COMPLETE":
+        return []
+    if entry.get("diagnostics"):
+        return json.loads(R._local(state, entry["diagnostics"]).read_text(encoding="utf-8"))["decision_table"]
+    rows = json.loads(R._local(state, entry["scores"]).read_text(encoding="utf-8"))
+    decision = json.loads(R._local(state, entry["path"]).read_text(encoding="utf-8"))
+    return KM21.decision_table(rows, decision, state.cfg["evaluation"], state.cfg["evaluation_021"],
+                               revision_roles(state.cfg))
+
+
+def show_decision_table(state):
+    """Notebook: the per-image decision table (L, kappa, their distances to the gate, the guards and the reasons an
+    image fails) and, for r2, the recovery reading. Display only; nothing is written."""
+    lines = decision_table_rows(state)
+    if not lines:
+        state.say("No decision yet: run phase CAPACITY first")
+        return lines
+    flat = [{name: ("; ".join(line.get(name) or []) if name == "failures" else line.get(name))
+             for name in TABLE_COLUMNS} for line in lines]
+    try:
+        import pandas as pd
+        from IPython.display import display
+
+        display(pd.DataFrame(flat).round(4))
+    except ImportError:
+        for line in flat:
+            state.say(" | ".join(f"{name} {KR._short(v, 4) if isinstance(v, float) else v}" for name, v in
+                                 line.items()))
+    entry = state.completed[("decision", "capacity")]
+    decision = json.loads(R._local(state, entry["path"]).read_text(encoding="utf-8"))
+    recovery = decision.get("recovery")
+    if recovery is not None:
+        state.say(f"Recovery (card A5.3): {recovery['status']} - {recovery.get('reason')}")
+    state.say(f"Decision {decision['decision']}; selection {decision.get('selection')}; next: {decision.get('next')}")
+    return lines
+
+
+def r1_scores(cfg, fetch):
+    """r1's stored scores (card A4) for the descriptive J2 table, read through ``fetch`` and checked against the SHA-256
+    the r2 config pins; never a control, never part of the decision."""
+    parent = cfg["parent"].get("r1")
+    if parent is None:
+        raise ValueError("only r2 compares its J2 with r1's")
+    path = fetch(parent["scores_file"])
+    if file_sha256(path) != parent["scores_sha256"]:
+        raise ValueError("r1's scores differ from the SHA-256 the r2 config pins")
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def compare_with_r1(state):
+    """r2 (card A5.3 and C21-R2-03): J2 of r1 and r2 side by side, written once as a comparison record (not a planned
+    unit; descriptive only). Needs r2's decision and r1's run folder (read only, opened by ``prepare``)."""
+    if "r1" not in state.cfg["parent"]:
+        raise ValueError("only r2 compares its J2 with r1's")
+    entry = state.completed.get(("decision", "capacity"))
+    if entry is None or entry.get("status") != "COMPLETE":
+        state.say("No r2 decision yet: run phase CAPACITY first")
+        return None
+    if state.r1_folder is None:
+        state.say("r1's run folder is not open in this session: the J2 table is not built")
+        return {"status": "NOT_AVAILABLE"}
+    rows_r1 = r1_scores(state.cfg, state.r1_folder.fetch)
+    rows_r2 = json.loads(R._local(state, entry["scores"]).read_text(encoding="utf-8"))
+    table = {**KM21.j2_replication(rows_r1, rows_r2), "r1_run": state.cfg["parent"]["r1"]["run_tag"],
+             "r1_scores_sha256": state.cfg["parent"]["r1"]["scores_sha256"], "r2_scores": entry["scores"]}
+    relative = R._unique(state, f"comparisons/j2_r1_vs_r2_session{state.session}.json")
+    path = R._write_json(state, relative, table)
+    R._done(state, "comparison", f"j2_r1_r2_session{state.session}", relative, "COMPLETE")
+    publish(state, [path])
+    for image in table["images"]:
+        if image.get("status") == "OK":
+            state.say(f"  J2 {image['alias']} s{image['seed']}: kappa r1 {KR._short(image['kappa']['r1'], 4)} -> r2 "
+                      f"{KR._short(image['kappa']['r2'], 4)}; L r1 {KR._short(image['L']['r1'], 4)} -> r2 "
+                      f"{KR._short(image['L']['r2'], 4)}; cavity {image['cavity_absolute']['r1']} -> "
+                      f"{image['cavity_absolute']['r2']}")
+    return table
+
+
+def j2_replication_folders(r1_root, r2_root):
+    """CPU: the J2 table from a downloaded r1 folder and a downloaded r2 folder (r1's scores checked against the SHA-256
+    pinned in r2's config snapshot). Writes nothing."""
+    r1_root, r2_root = Path(r1_root), Path(r2_root)
+    cfg = json.loads((r2_root / "config.json").read_text(encoding="utf-8"))["EXP-2026-021"]
+    rows_r1 = r1_scores(cfg, lambda relative: r1_root / relative)
+    entry = read_index(r2_root / INDEX).get(("decision", "capacity"))
+    if entry is None:
+        raise ValueError("the r2 folder has no decision")
+    rows_r2 = json.loads((r2_root / entry["scores"]).read_text(encoding="utf-8"))
+    return KM21.j2_replication(rows_r1, rows_r2)
 
 
 def publish_pending(state):

@@ -1,17 +1,25 @@
-"""EXP-2026-021 (card ``experiments/registry/EXP-2026-021.md``, A1 and A1.1): the five refiner variants and their
-losses, on the 020 refiner, lock, draws and budget.
+"""EXP-2026-021 (card ``experiments/registry/EXP-2026-021.md``, A1, A1.1 and A5): the refiner variants of each
+revision and their losses, on the 020 refiner, lock, draws and budget.
 
-Variants (card table A1), the "mode" is what the 020 core understands:
+Variants (card table A1; J3 is r2's, card A5.1), the "mode" is what the 020 core understands:
 
-======== ====== ==================== ==============================
-variant  mode   mask loss            image loss
-======== ====== ==================== ==============================
-R0       read   CE0 (020)            residual locked at 0
-J0       joint  CE0 (020)            MSE (020)
-R1       read   CEbal                residual locked at 0
-J1       joint  CEbal                MSE (020)
-J2       joint  CEbal                MSE (020) + 0.10 Lcontrast
-======== ====== ==================== ==============================
+======== ====== ==================== ===================================================== =========
+variant  mode   mask loss            image loss                                            revisions
+======== ====== ==================== ===================================================== =========
+R0       read   CE0 (020)            residual locked at 0                                  r1, r2
+J0       joint  CE0 (020)            MSE (020)                                             r1, r2
+R1       read   CEbal                residual locked at 0                                  r1, r2
+J1       joint  CEbal                MSE (020)                                             r1, r2
+J2       joint  CEbal                MSE (020) + 0.10 Lcontrast                            r1, r2
+J3       joint  CEbal                MSE (020) + 0.10 Lcontrast, shell mean detached       r2
+======== ====== ==================== ===================================================== =========
+
+``k1_021_revisions`` holds the single table of which variants a revision (config version) trains, in what order,
+which are candidates and controls, the selection order, the comparators and the expected unit counts; the loss, the
+runner and the evaluator all read it (card A5.2 item 4 and the implementation note in A5.3). J3 differs from J2 only in the
+backward pass of Lcontrast: ``d_hat = mean_piece - mean_shell.detach()``, so D, every term and the loss have the same
+value at the same tensors, the piece voxels get the same gradient and the shell voxels get none from this term (MSE
+and the shared parameters still reach the shell).
 
 With both coefficients off (R0, J0) the loss is the 020 function's own value
 (``k1_joint_refine_model.refiner_loss``), so R0 and J0 reproduce 020's loss, gradients and optimizer updates bit for
@@ -44,26 +52,30 @@ import numpy as np
 import torch
 
 from .joint_pixel3d import cosine_schedule
+from .k1_021_revisions import REVISIONS, VARIANT_TABLE, VERSION_R1, revision_spec
 from .k1_joint_refine_model import TrainingDraws, refiner_loss
 
-VARIANTS = ("R0", "J0", "R1", "J1", "J2")
-_TABLE = {"R0": ("read", False, False), "J0": ("joint", False, False), "R1": ("read", True, False),
-          "J1": ("joint", True, False), "J2": ("joint", True, True)}
+VARIANTS = REVISIONS[VERSION_R1]["order"]  # r1's variants (the default revision of every function below)
 HEADS = ("image_head", "mask_head")
 
 
-def variant_spec(variant, *, piece_weight, contrast_weight):
-    """``{"variant", "mode", "piece_weight", "contrast_weight"}``: R0/J0 get 0 and 0, R1/J1 w and 0, J2 w and lambda."""
-    if variant not in _TABLE:
-        raise ValueError(f"variant must be one of {VARIANTS}")
+def variant_spec(variant, *, piece_weight, contrast_weight, version=VERSION_R1):
+    """``{"variant", "mode", "piece_weight", "contrast_weight", "detach_shell"}`` of a variant of ``version``'s
+    revision: R0/J0 get 0 and 0, R1/J1 w and 0, J2 and J3 w and lambda; only J3 detaches the shell mean. A variant
+    outside the revision (J3 in r1) is refused."""
+    order = revision_spec(version)["order"]
+    if variant not in order:
+        raise ValueError(f"variant must be one of {order} in {revision_spec(version)['revision']}")
     for name, value in (("piece_weight", piece_weight), ("contrast_weight", contrast_weight)):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
             raise ValueError(f"{name} must be a finite number")
     if not 0.0 < float(piece_weight) < 1.0 or float(contrast_weight) <= 0.0:
         raise ValueError("piece_weight must lie in (0, 1) and contrast_weight must be positive")
-    mode, balanced, contrast = _TABLE[variant]
-    return {"variant": variant, "mode": mode, "piece_weight": float(piece_weight) if balanced else 0.0,
-            "contrast_weight": float(contrast_weight) if contrast else 0.0}
+    row = VARIANT_TABLE[variant]
+    return {"variant": variant, "mode": row["mode"],
+            "piece_weight": float(piece_weight) if row["mask_loss"] == "CEbal" else 0.0,
+            "contrast_weight": float(contrast_weight) if row["contrast"] else 0.0,
+            "detach_shell": bool(row["detach_shell"])}
 
 
 # --------------------------------------------------------------------------------------------- selectors ----
@@ -236,10 +248,15 @@ def composed_image(condition, residual):
     return condition[:, 0] + condition[:, 3] * residual[:, 0]
 
 
-def contrast_loss(x_hat, post, contrast_pieces, contrast_shells):
+def contrast_loss(x_hat, post, contrast_pieces, contrast_shells, *, detach_shell=False):
     """``{"value", "terms"}``: Lcontrast over every (row, component) of H, each component weighing the same, D_c(POST)
     detached; ``terms`` lists (row, index, d_hat, d_ref). An empty H gives ``x_hat.sum() * 0`` (zero gradient, graph
-    kept). ``x_hat`` and ``post`` are [batch, Z, Y, X]; a row's term depends on that row only."""
+    kept). ``x_hat`` and ``post`` are [batch, Z, Y, X]; a row's term depends on that row only.
+
+    ``detach_shell`` (J3, card A5.1) detaches the shell mean of X_hat: the values are those of the default (J2) at
+    the same tensors; the piece voxels get the same gradient and the shell voxels none from this loss."""
+    if not isinstance(detach_shell, bool):
+        raise TypeError("detach_shell must be a bool")
     _batch_volume(x_hat, "X_hat")
     if not torch.is_tensor(post) or tuple(post.shape) != tuple(x_hat.shape):
         raise ValueError("POST must be [batch, Z, Y, X] like X_hat")
@@ -254,7 +271,10 @@ def contrast_loss(x_hat, post, contrast_pieces, contrast_shells):
             shell = _mask(shell, x_hat[b], f"shell {index} of row {b}")
             if bool((piece & shell).any()):
                 raise ValueError(f"row {b}: a shell overlaps its piece")
-            d_hat.append(x_hat[b][piece].mean() - x_hat[b][shell].mean())
+            if detach_shell:
+                d_hat.append(x_hat[b][piece].mean() - x_hat[b][shell].mean().detach())
+            else:
+                d_hat.append(x_hat[b][piece].mean() - x_hat[b][shell].mean())
             d_ref.append((post[b][piece].mean() - post[b][shell].mean()).detach())
             terms.append((b, index))
     if not d_hat:
@@ -288,7 +308,8 @@ def variant_loss(model, batch, *, alphas, timesteps, noise, spec, log_piece_weig
         loss = balanced["cebal"] if mode == "read" else out["residual_mse"] + balanced["cebal"]
         if lam > 0.0:
             x_hat = composed_image(batch["condition"], out["outputs"]["residual"])
-            contrast = contrast_loss(x_hat, batch["post"], selectors.contrast_pieces, selectors.contrast_shells)
+            contrast = contrast_loss(x_hat, batch["post"], selectors.contrast_pieces, selectors.contrast_shells,
+                                     detach_shell=bool(spec.get("detach_shell", False)))
             loss = loss + lam * contrast["value"]
     return {"loss": loss, "mask_ce": out["mask_ce"], "residual_mse": out["residual_mse"], "outputs": out["outputs"],
             "balanced": balanced, "contrast": contrast,
