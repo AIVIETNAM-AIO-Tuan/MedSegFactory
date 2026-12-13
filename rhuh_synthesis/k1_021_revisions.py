@@ -15,6 +15,9 @@ J1       joint  CEbal     no       -              r1, r2
 J2       joint  CEbal     yes      kept           r1, r2
 J3       joint  CEbal     yes      detached       r2
 ======== ====== ========= ======== ============== =========
+
+The image-loss text a config states for each variant is fixed here too (Codex review of r2, 13/12/2026): a config
+that describes a variant's image loss otherwise (J3 as ``locked at 0``, say) is refused.
 """
 from __future__ import annotations
 
@@ -23,12 +26,14 @@ import copy
 VERSION_R1 = "k1-021-component-loss-v1"
 VERSION_R2 = "k1-021-component-loss-v2"
 VARIANT_TABLE = {
-    "R0": {"mode": "read", "mask_loss": "CE0", "contrast": False, "detach_shell": False},
-    "J0": {"mode": "joint", "mask_loss": "CE0", "contrast": False, "detach_shell": False},
-    "R1": {"mode": "read", "mask_loss": "CEbal", "contrast": False, "detach_shell": False},
-    "J1": {"mode": "joint", "mask_loss": "CEbal", "contrast": False, "detach_shell": False},
-    "J2": {"mode": "joint", "mask_loss": "CEbal", "contrast": True, "detach_shell": False},
-    "J3": {"mode": "joint", "mask_loss": "CEbal", "contrast": True, "detach_shell": True},
+    "R0": {"mode": "read", "mask_loss": "CE0", "contrast": False, "detach_shell": False, "image_loss": "locked at 0"},
+    "J0": {"mode": "joint", "mask_loss": "CE0", "contrast": False, "detach_shell": False, "image_loss": "MSE"},
+    "R1": {"mode": "read", "mask_loss": "CEbal", "contrast": False, "detach_shell": False, "image_loss": "locked at 0"},
+    "J1": {"mode": "joint", "mask_loss": "CEbal", "contrast": False, "detach_shell": False, "image_loss": "MSE"},
+    "J2": {"mode": "joint", "mask_loss": "CEbal", "contrast": True, "detach_shell": False,
+           "image_loss": "MSE + contrast"},
+    "J3": {"mode": "joint", "mask_loss": "CEbal", "contrast": True, "detach_shell": True,
+           "image_loss": "MSE + contrast with the shell mean detached"},
 }
 REVISIONS = {
     VERSION_R1: {
@@ -74,6 +79,11 @@ def version_of(revision):
 def mask_losses(version):
     """``{variant: "CE0" | "CEbal"}`` of a revision, in its order (what its config must state)."""
     return {v: VARIANT_TABLE[v]["mask_loss"] for v in revision_spec(version)["order"]}
+
+
+def image_losses(version):
+    """``{variant: image-loss text}`` of a revision, in its order (what its config must state, word for word)."""
+    return {v: VARIANT_TABLE[v]["image_loss"] for v in revision_spec(version)["order"]}
 
 
 def modes(version):

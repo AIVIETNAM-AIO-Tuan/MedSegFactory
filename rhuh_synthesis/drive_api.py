@@ -320,7 +320,10 @@ def _one_folder(api, parent, name, create, *, inventory=None):
 class DriveRun:
     """One run folder addressed by ID, mirroring a local folder that holds the originals."""
 
-    def __init__(self, api, folder_id, local, *, inventory=None):
+    def __init__(self, api, folder_id, local, *, inventory=None, last=()):
+        """``last`` names run files (relative POSIX paths, e.g. a run's journal) that a sync sends only after every
+        other file of that sync is confirmed on the server: a journal that records units as complete never reaches
+        Drive before their files. Empty (the default) keeps the plain order."""
         self.api, self.folder_id, self.local = api, folder_id, Path(local).resolve()
         self.inventory = inventory if inventory is not None else DriveInventory(api)
         if self.inventory.api is not api:
@@ -328,14 +331,16 @@ class DriveRun:
         self._folders = {}
         self._digests = {}
         self._pending = set()
+        self.last = frozenset(Path(name).as_posix() for name in last)
 
     @classmethod
-    def open(cls, api, base_names, run_names, local, *, expect_in_base=(), create=False, inventory=None):
+    def open(cls, api, base_names, run_names, local, *, expect_in_base=(), create=False, inventory=None, last=()):
         """Find the run folder below ``base_names``.
 
         ``create=True`` starts a new run: missing folders are created through the API and
         a run folder that already has content is refused. ``create=False`` needs the
         folder to exist. ``expect_in_base`` names folders that prove the base is the right one.
+        ``last``: see ``__init__``.
         """
         inventory = inventory if inventory is not None else DriveInventory(api)
         if inventory.api is not api:
@@ -357,7 +362,7 @@ class DriveRun:
         created_now = current in inventory.created and current not in previously_created
         if create and inventory.children(current, refresh=not created_now):
             raise FileExistsError(f"{'/'.join(run_names)} already has files on Drive: choose a new RUN_TAG")
-        return cls(api, current, local, inventory=inventory)
+        return cls(api, current, local, inventory=inventory, last=last)
 
     def _folder(self, relative_dir, *, create):
         current, prefix = self.folder_id, ()
@@ -413,7 +418,9 @@ class DriveRun:
         ``paths`` is a changed group (absolute or relative to ``local``); None keeps
         the full local scan API. Pending failures join the next group automatically.
         Successful upload responses populate the session inventory. A changed log
-        keeps its ID. Returns ``{"uploaded", "kept", "failed": {file: reason}}``.
+        keeps its ID. The files named in ``last`` go after all others and only when
+        none of the others failed; otherwise they wait (reported as failed, pending).
+        Returns ``{"uploaded", "kept", "failed": {file: reason}}``.
         """
         uploaded, kept, failed = 0, 0, {}
         self.inventory.reset_errors()
@@ -429,9 +436,14 @@ class DriveRun:
                 self._pending.discard(candidate)
             elif ".partial" not in path.name:
                 selected.add(path)
-        for path in sorted(selected):
+        ordered = sorted(selected, key=lambda p: (p.relative_to(self.local).as_posix() in self.last, p))
+        for path in ordered:
             relative = path.relative_to(self.local)
             folder, upload_started = None, False
+            if relative.as_posix() in self.last and failed:
+                failed[relative.as_posix()] = "Deferred: sent only after every other file of this sync is on Drive"
+                self._pending.add(path)
+                continue
             try:
                 if quota_refused:
                     raise OSError("Deferred: Drive kept refusing requests for its per-minute quota; "

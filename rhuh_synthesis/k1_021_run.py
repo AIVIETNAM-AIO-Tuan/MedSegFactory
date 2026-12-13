@@ -33,6 +33,19 @@ REMOTE_VERIFIED after the Drive server confirmed their MD5 (``publish_pending``)
 FAILED before a commit; DISPLAY_ERROR for a print that failed after a commit. The declared local mode
 (``prepare_local``: phase G on a machine holding the data, no Drive) reaches LOCAL_VERIFIED only. No run file is
 overwritten; no patient ID is printed or written (P1 and N1 only; error texts are redacted).
+
+Drive order and final publication (Codex review of r2, 13/12/2026):
+- The run folder's journal goes up only after every other file of the same sync is on Drive (``DriveRun(last=...)``),
+  so Drive never holds a COMPLETE line whose files it lacks. New names also skip names Drive already holds, so a file
+  a lost runtime sent before its journal line is never overwritten.
+- A unit committed once keeps its files: a later journal line naming other files for it is a conflict
+  (``read_index``). A resumed session does not score again once the decision is committed.
+- Phase G of every session checks that each file the committed journal lines owe is present, and stops before any
+  GPU work otherwise; the copy of 020's scores is verified every time and restored from 020's run folder if missing.
+- ``prepare`` verifies r1's scores (r2) and needs a CUDA GPU, printing its type, before the run folder is touched.
+- ``publish_pending`` lists the files the journal owes (not only what this runtime holds), fetches the missing ones,
+  hashes them with an immutable snapshot of the journal (never the live journal), confirms every file by the server's
+  MD5, then writes a separate receipt; it reports success only when that last upload went through.
 """
 from __future__ import annotations
 
@@ -69,11 +82,19 @@ INDEX = R.INDEX
 TAGS = (*KR.TAGS, "ORACLE_DECLARED", *RV.REVISIONS[RV.VERSION_R1]["tags"])  # r1's; a run reads ``tags_of(cfg)``
 CODE = (*KR.CODE, "k1_component_loss.py", "k1_021_metrics.py", "k1_021_run.py", "k1_021_revisions.py")
 STATES = ("NOT_STARTED", "STARTED", "FAILED", "LOCAL_VERIFIED", "SYNC_PENDING", "REMOTE_VERIFIED")
+UNIT_KINDS = ("lock", "parent", "check", "reference", "base", "train", "output", "decision")
+COMMITTED = ("COMPLETE", "LOCKED")
+LINE_FILES = ("path", "scores", "traces", "descriptive", "diagnostics", "manifest")  # run files a journal line names
+LINE_SAME = (*LINE_FILES, "sha256")  # what a repeated line of a committed unit must repeat exactly
+RECORD_FILES = ("file", "checkpoint", "traceback", "manifest", "snapshot")  # run files a JSON record names
+FIXED_FILES = tuple(f"{name}{tail}" for name in ("config.json", "identity.json", "plan.json")
+                    for tail in ("", ".sha256"))  # written once by every new run
 StopRun, NotReady, redact = KR.StopRun, KR.NotReady, KR.redact
 HEX40, HEX64 = re.compile(r"[0-9a-f]{40}"), re.compile(r"[0-9a-f]{64}")
 BASE_NPZ_KEYS = {"frame", "image_latents", "mask_latents", "patch_start_zyx"}
 OUTPUT_KEYS = {"residual", "mask_probs", "refiner_labels", "image", "labels", "affine", "alpha", "edit"}
 TRACE_KEYS = {"trace_steps", "trace_timesteps", "trace_residual", "trace_mask_probs"}
+OUTPUT_TAILS = (".npz", ".npz.partial", ".json", "_image.nii.gz", "_labels.nii.gz")  # the files of one base or output
 
 
 @dataclass
@@ -102,6 +123,9 @@ class LocalStore:
         if not path.is_file():
             raise FileNotFoundError(f"{Path(relative).as_posix()} is not in the local run folder")
         return path
+
+    def has(self, relative):
+        return (self.local / relative).is_file()
 
     def confirm(self, **_):
         return None
@@ -265,6 +289,8 @@ def validate_raw(raw):
         if not isinstance(v["image_loss"], dict) or tuple(v["image_loss"]) != roles["order"] or not all(
                 isinstance(text, str) and text for text in v["image_loss"].values()):
             p.append("variants image_loss (one text per variant, in order)")
+        elif v["image_loss"] != RV.image_losses(raw["version"]):  # word for word (Codex review of r2)
+            p.append("variants image_loss: each variant's text must be the revision table's")
         if second and v["shell_gradient"] != roles["shell_gradient"]:
             p.append("variants shell_gradient: J2 kept and J3 detached, nothing else (card A5.1)")
         if second and v["also_against"] != roles["also_against"]:
@@ -484,13 +510,13 @@ def parent_hashes(cfg):
             "exp020_scores_sha256": parent["exp020"]["scores_sha256"]}
 
 
-def read_index(path):
-    """``completed.jsonl`` read strictly: every line a JSON object with text kind, key and status (a broken journal
-    stops a resume instead of being skipped, handoff Q10)."""
-    index = {}
+def journal_lines(path):
+    """``[(line number, entry)]`` of a ``completed.jsonl``, read strictly: every line a JSON object with text kind, key
+    and status (a broken journal stops a resume instead of being skipped, handoff Q10)."""
+    lines = []
     path = Path(path)
     if not path.exists():
-        return index
+        return lines
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
@@ -500,8 +526,156 @@ def read_index(path):
             raise ValueError(f"{INDEX} line {number} is not JSON ({error.msg}): the journal is broken") from None
         if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) for k in ("kind", "key", "status")):
             raise ValueError(f"{INDEX} line {number} is not a unit record")
-        index[(entry["kind"], entry["key"])] = entry
+        lines.append((number, entry))
+    return lines
+
+
+def read_index(path, *, units=UNIT_KINDS):
+    """``{(kind, key): last line}`` of a ``completed.jsonl`` (``journal_lines``). For the kinds in ``units`` (this
+    run's own journal; a parent run's journal is read with ``units=()``) a committed unit stays committed (Codex review
+    of r2): a later line of it must repeat that commit exactly (status and the files it names, ``LINE_SAME``); a
+    commit naming other files, or a STARTED or FAILED line after the commit, is a conflict and stops the reading.
+    Before its commit a unit may be retried freely (STARTED, FAILED, STARTED, COMPLETE)."""
+    index, committed = {}, {}
+    for number, entry in journal_lines(path):
+        key = (entry["kind"], entry["key"])
+        if entry["kind"] in units and key in committed:
+            first, line = committed[key]
+            if entry["status"] != first["status"] or any(entry.get(f) != first.get(f) for f in LINE_SAME):
+                raise ValueError(f"{INDEX} line {number}: {entry['kind']}|{entry['key']} was committed on line {line} "
+                                 f"and is recorded again ({entry['status']}) with other files or status: the journal "
+                                 "conflicts")
+            continue
+        if entry["kind"] in units and entry["status"] in COMMITTED:
+            committed[key] = (entry, number)
+        index[key] = entry
     return index
+
+
+def _run_relative(name):
+    """A plain run-relative POSIX path (no root, drive, backslash or ``..``)."""
+    if not isinstance(name, str) or not name or "\\" in name or name.startswith("/") or ":" in name:
+        return False
+    return ".." not in Path(name).parts
+
+
+def line_files(entry):
+    """The run files one journal line names itself (a file is always written before its line)."""
+    return [entry[f] for f in LINE_FILES if _run_relative(entry.get(f))]
+
+
+def record_files(record):
+    """The run files a unit's JSON record names: an output's or a base's arrays and NIfTI pair, a variant's
+    checkpoint, a failed phase's traceback, a receipt's manifest and snapshot, the geometry lock's per-case files."""
+    if not isinstance(record, dict):
+        return []
+    names = [record[f] for f in RECORD_FILES if _run_relative(record.get(f))]
+    if isinstance(record.get("nifti"), list):
+        names += [n for n in record["nifti"] if _run_relative(n)]
+    if isinstance(record.get("cases"), dict):
+        for case in record["cases"].values():
+            if isinstance(case, dict):
+                names += [case[f] for f in ("npz", "record") if _run_relative(case.get(f))]
+    return names
+
+
+def owed_files(state, *, committed_only=False):
+    """``(owed, unreadable)`` (Codex review of r2: the list comes from the journal, not from what this runtime holds).
+    ``owed`` maps every run file the journal owes to the line that owes it: the run's config, identity and plan with
+    their SHA-256 sidecars; the files each journal line names; the files each line's JSON record names. A record this
+    runtime lacks is fetched (from Drive, MD5 checked). ``unreadable`` maps a record that is present but cannot be
+    read to the reason. ``committed_only`` keeps the committed lines (COMPLETE, LOCKED, CONFIRMED) only."""
+    owed = {name: "run" for name in FIXED_FILES}
+    unreadable = {}
+    for _, entry in journal_lines(state.output / INDEX):
+        if committed_only and entry["status"] not in (*COMMITTED, "CONFIRMED"):
+            continue
+        owner = f"{entry['kind']}|{entry['key']}"
+        for name in line_files(entry):
+            owed.setdefault(name, owner)
+        record = entry.get("path")
+        if not _run_relative(record) or not record.endswith(".json") or entry["kind"] == "parent":
+            continue
+        try:
+            text = Path(R._local(state, record)).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue  # the record itself is owed and missing: the caller finds it absent
+        try:
+            names = record_files(json.loads(text))
+        except ValueError as error:
+            unreadable[record] = redact(f"{type(error).__name__}: {error}")[:200]
+            continue
+        for name in names:
+            owed.setdefault(name, owner)
+    return owed, unreadable
+
+
+def _present(state, name):
+    """Is a run file here or on Drive (the local mode: here only)?"""
+    if (state.output / name).is_file():
+        return True
+    has = getattr(state.drive, "has", None)
+    return bool(has and has(name))
+
+
+def verify_committed(state):
+    """Phase G of every session, before any GPU work (Codex review of r2): every file the journal's committed lines
+    owe is here or on Drive. A resumed runtime starts empty and trusts the journal it fetched, so a missing file stops
+    the run (BLOCKED) instead of failing later on the GPU. The run's copy of 020's scores is left to
+    ``ensure_exp020_scores``, which can restore it."""
+    owed, unreadable = owed_files(state, committed_only=True)
+    missing = sorted(name for name, owner in owed.items() if owner != "parent|exp020_scores"
+                     and not _present(state, name))
+    if missing or unreadable:
+        first = (missing + sorted(unreadable))[:3]
+        raise StopRun(f"G: {len(missing)} file(s) the journal records as committed are missing and {len(unreadable)} "
+                      f"record(s) cannot be read (first {first}): the journal cannot be trusted; keep this run folder "
+                      "as it is and report it (no GPU work ran): another run needs a new RUN_TAG, for r2 a newly "
+                      "registered one (the researcher's decision)")
+    return len(owed)
+
+
+def _unique(state, relative):
+    """``R._unique`` (``relative``, else ``_2``, ``_3``... before the suffix) that also skips the names Drive already
+    holds (Codex review of r2): a file a lost runtime sent before its journal line is never overwritten."""
+    path = Path(relative)
+    candidate, number = path, 1
+    while (state.output / candidate).exists() or _on_drive(state, candidate.as_posix()):
+        number += 1
+        candidate = path.with_name(f"{path.stem}_{number}{path.suffix}")
+    return candidate.as_posix()
+
+
+def _free_stem(state, stem, tails):
+    """The first of ``stem``, ``stem_2``, ``stem_3``... for which no ``stem + tail`` exists here or on Drive."""
+    candidate, number = stem, 1
+    while any((state.output / f"{candidate}{tail}").exists() or _on_drive(state, f"{candidate}{tail}")
+              for tail in tails):
+        number += 1
+        candidate = f"{stem}_{number}"
+    return candidate
+
+
+def _failure(state, phase, error):
+    """``R._failure`` (the traceback of a failed phase) under a name ``_unique`` picks, so a traceback a lost runtime
+    of the same session number sent never gets overwritten on Drive."""
+    import traceback
+
+    path = state.output / _unique(state, f"failures/{phase}_session{state.session}.txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(traceback.format_exception(type(error), error, error.__traceback__)), encoding="utf-8")
+    return path
+
+
+def _on_drive(state, name):
+    """Does Drive hold ``name`` (the local mode: no Drive)? A Drive error reads as absent: naming never fails a unit."""
+    has = getattr(state.drive, "has", None)
+    if has is None or isinstance(state.drive, LocalStore):
+        return False
+    try:
+        return bool(has(name))
+    except Exception:  # noqa: BLE001 - only the protection of an orphan name is lost, never a committed file
+        return False
 
 
 def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record, k1_drive, exp020, grid,
@@ -533,7 +707,7 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record
         files.append(write_once_json(output / "plan.json", plan(cfg, identity))[0])
     session = {"session": state.session, "resumed": state.resumed, "hardware": state.hardware, "mode": identity["mode"],
                "environment": KR.environment(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    relative = R._unique(state, f"sessions/session_{state.session}.json")
+    relative = _unique(state, f"sessions/session_{state.session}.json")
     files.append(R._write_json(state, relative, session))
     R._done(state, "session", state.session, relative, "COMPLETE")
     publish(state, files)
@@ -542,9 +716,6 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record
     if resume:
         say(resume_text(state))
     return state
-
-
-UNIT_KINDS = ("lock", "parent", "check", "reference", "base", "train", "output", "decision")
 
 
 def resume_text(state):
@@ -595,17 +766,34 @@ def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive
         say("Parent (read only): EXP-2026-021 r1's run folder (its scores, for the descriptive J2 table only)")
         r1_folder = DriveRun.open(api, base, tuple(parent["r1"]["drive_run"]), local_root / "_r1_read_only",
                                   expect_in_base=expect, inventory=inventory)
+        r1_scores(cfg, r1_folder.fetch)  # Codex review of r2: checked before the run folder is touched
+        say("  r1's scores match the SHA-256 the r2 config pins")
+    hardware = check_gpu(cfg, say)  # Codex review of r2: a CUDA GPU and its type, before the run folder
     data_root = Path(drive_rhuh) / "synthesis" / "EXP-2026-001"
     if not (data_root / "split" / "split.json").is_file():
         raise FileNotFoundError("The RHUH EXP-2026-001 folder is not reachable through the mount")
     drive = DriveRun.open(api, base, (*cfg["output"]["drive_run"], run_tag), local_root / run_tag,
-                          expect_in_base=expect, create=not resume, inventory=inventory)
+                          expect_in_base=expect, create=not resume, inventory=inventory, last=(INDEX,))
     drive.preflight()  # a real write, update, read and removal on Drive before any GPU time
     representation = frozen["EXP-2026-001"]["representation"]
     return new_state(cfg=cfg, frozen=frozen, run_tag=run_tag, output=local_root / run_tag, drive=drive, repo=repo,
                      data_root=data_root, k1_record=k1_record, k1_drive=k1, exp020=exp020,
                      grid={"crop_mm": representation["crop_mm"], "out_px": representation["out_px"]},
-                     resume=resume, say=say, hardware=R.gpu_information(), r1_folder=r1_folder)
+                     resume=resume, say=say, hardware=hardware, r1_folder=r1_folder)
+
+
+def check_gpu(cfg, say=print):
+    """Before a Colab run folder is created or resumed (Codex review of r2): a CUDA GPU must be present; its type is
+    printed next to the type the parent runs used (r1's for r2, 020's for r1). Another type is allowed and recorded
+    (r1's drift rule, kept): the compute lock marks it and the decision reads CROSS_DEVICE."""
+    hardware = R.gpu_information()
+    if not hardware.get("cuda") or hardware.get("device") in (None, "cpu"):
+        raise RuntimeError("No CUDA GPU in this runtime: the run folder is not created or resumed (choose a GPU)")
+    expected = (cfg["parent"].get("r1") or cfg["parent"]["exp020"])["device"]
+    same = hardware["device"] == expected
+    say(f"GPU: {hardware['device']}; the parent runs used {expected}" + (
+        " (same type)" if same else " — another type: recorded, the decision will read CROSS_DEVICE"))
+    return {**hardware, "same_device_as_parent": same}
 
 
 def prepare_local(*, repo_root, run_tag, data_root, k1_record_path, output_root, resume=False, exp020_root=None,
@@ -684,13 +872,13 @@ def run_phase(state, phase, **options):
         state.say(f"{phase}: not run yet: {redact(error)}")
         return None
     except Exception as error:  # noqa: BLE001 - recorded with its traceback; the readings become BLOCKED
-        trace = R._failure(state, phase, error)
+        trace = _failure(state, phase, error)
         trace.write_text(redact(trace.read_text(encoding="utf-8")), encoding="utf-8")
         message = redact(f"{type(error).__name__}: {error}")
         state.blocked = state.blocked or f"{phase} failed: {message[:300]}"
         status = {"phase": phase, "status": "FAILED", "error": message[:600], "traceback": R._rel(state, trace),
                   "seconds": time.perf_counter() - began, "options": options}
-        relative = R._unique(state, f"phases/{phase}_session{state.session}.json")
+        relative = _unique(state, f"phases/{phase}_session{state.session}.json")
         path = R._write_json(state, relative, status)
         R._done(state, "phase", phase, relative, "FAILED", error=message[:300])
         publish(state, [trace, path])
@@ -698,7 +886,7 @@ def run_phase(state, phase, **options):
         return None
     status_name = (result or {}).get("status", "COMPLETE")
     status = {"phase": phase, "status": status_name, "seconds": time.perf_counter() - began, "options": options}
-    relative = R._unique(state, f"phases/{phase}_session{state.session}.json")
+    relative = _unique(state, f"phases/{phase}_session{state.session}.json")
     path = R._write_json(state, relative, status)
     R._done(state, "phase", phase, relative, status_name)
     publish(state, [path])
@@ -793,7 +981,7 @@ def compare_with_exp020(state, records):
             problems.append("020 run's config differs from the repository's EXP-2026-020 config")
         if stored.get("frozen") != state.frozen:
             problems.append("020 run's frozen parent configs differ from 021's")
-        index = read_index(state.exp020.fetch(INDEX))
+        index = read_index(state.exp020.fetch(INDEX), units=())
         entry = index.get(("lock", "geometry"))
         if entry is None or entry["status"] != "LOCKED":
             problems.append("020 has no geometry lock")
@@ -823,7 +1011,9 @@ def compare_with_exp020(state, records):
 
 def phase_g(state):
     """020's phase G (rebuild, checks, geometry lock), then the 021 input checks, the selectors and the comparison
-    with 020; all before any GPU work."""
+    with 020; all before any GPU work. Every session first checks that the committed units' files are present
+    (``verify_committed``) and, once the inputs check, that the copy of 020's scores is (``ensure_exp020_scores``)."""
+    verify_committed(state)
     result = KR.phase_g(state)
     if state.stopped:
         return result
@@ -845,7 +1035,6 @@ def phase_g(state):
               "exp020_comparison": {k: v for k, v in comparison.items() if k != "scores"},
               "expected": expected, "geometry_arrays_sha256": {a: records[a]["arrays_sha256"] for a in ALIASES},
               "note": "checked before any GPU work; a difference is BLOCKED_INPUT_DRIFT (card A0.3)"}
-    files = []
     if R._complete(state, "lock", "inputs021"):
         lock = _entry_json(state, "lock", "inputs021")
         if (lock["status"], lock["selectors"], lock["geometry_arrays_sha256"]) != (
@@ -853,22 +1042,14 @@ def phase_g(state):
             state.cases.clear()
             raise StopRun("G: the 021 inputs rebuilt in this session differ from the lock (BLOCKED_INPUT_DRIFT)")
     else:
-        relative = R._unique(state, "checks/inputs021.json")
-        files.append(R._write_json(state, relative, record))
+        relative = _unique(state, "checks/inputs021.json")
+        path = R._write_json(state, relative, record)
         R._done(state, "lock", "inputs021", relative, "LOCKED", inputs_status=status)
-        if comparison["status"] == "CHECKED" and not R._complete(state, "parent", "exp020_scores"):
-            target = R._unique(state, "parents/exp020_scores_session1.json")
-            (state.output / target).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(comparison["scores"], state.output / target)
-            digest = file_sha256(state.output / target)
-            if digest != cfg["parent"]["exp020"]["scores_sha256"]:
-                raise StopRun("the copied 020 scores differ from the pinned SHA-256")
-            files.append(state.output / target)
-            R._done(state, "parent", "exp020_scores", target, "COMPLETE", sha256=digest)
-        publish(state, files)
+        publish(state, [path])
     if problems:
         state.cases.clear()
         raise StopRun("BLOCKED_INPUT_DRIFT: " + "; ".join(problems))
+    ensure_exp020_scores(state, comparison)  # every session, whatever the input lock (Codex review of r2)
     state.selectors = arrays
     for alias in ALIASES:
         rec = selector_records[alias]
@@ -877,6 +1058,58 @@ def phase_g(state):
     state.say(f"G: the card's inputs match; 020 comparison {comparison['status']}")
     return {"status": "COMPLETE", "inputs": result["inputs"], "records": records, "selectors": selector_records,
             "exp020": comparison["status"]}
+
+
+def ensure_exp020_scores(state, comparison):
+    """Phase G of every session (Codex review of r2): the run's copy of 020's scores (the drift control) is present
+    with the pinned SHA-256, independently of the input lock. A copy the journal records but neither this runtime nor
+    Drive holds is copied again from 020's run folder under its recorded name (the same bytes, checked) and the
+    restoration is recorded; a copy with other bytes stops the run; no recorded copy gets a new one. Without a checked
+    020 folder to copy from the run stops before any GPU work, except in the declared local mode without one
+    (NOT_CHECKED_LOCAL, no copy, as before)."""
+    pinned = state.cfg["parent"]["exp020"]["scores_sha256"]
+    entry = state.completed.get(("parent", "exp020_scores"))
+
+    def source():
+        if comparison.get("status") != "CHECKED" or comparison.get("scores") is None:
+            raise StopRun(f"G: the copy of 020's scores cannot be made: 020's run folder is {comparison.get('status')}")
+        return comparison["scores"]
+
+    def copy_to(relative):
+        target = state.output / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source(), target)
+        if file_sha256(target) != pinned:
+            target.unlink()
+            raise StopRun("G: 020's scores differ from the pinned SHA-256")
+        return target
+
+    if entry is not None and entry["status"] in COMMITTED:
+        if entry.get("sha256") != pinned:
+            raise StopRun("G: the journal's copy of 020's scores names another SHA-256 than the config pins")
+        try:
+            present = Path(R._local(state, entry["path"]))
+        except FileNotFoundError:
+            present = None
+        if present is not None:
+            if file_sha256(present) != pinned:
+                raise StopRun("G: the run's copy of 020's scores differs from the pinned SHA-256")
+            return {"status": "VERIFIED", "path": entry["path"]}
+        target = copy_to(entry["path"])
+        relative = _unique(state, f"checks/exp020_scores_restored_session{state.session}.json")
+        note = R._write_json(state, relative, {"restored": entry["path"], "sha256": pinned, "session": state.session,
+                                               "source": state.cfg["parent"]["exp020"]["scores_file"]})
+        R._done(state, "check", f"exp020_scores_restored_session{state.session}", relative, "COMPLETE", sha256=pinned)
+        publish(state, [target, note])
+        state.say("G: the copy of 020's scores was missing and was restored from 020's run folder (same SHA-256)")
+        return {"status": "RESTORED", "path": entry["path"]}
+    if comparison.get("status") == "NOT_CHECKED_LOCAL":
+        return {"status": "NOT_CHECKED_LOCAL"}
+    relative = _unique(state, f"parents/exp020_scores_session{state.session}.json")
+    target = copy_to(relative)
+    R._done(state, "parent", "exp020_scores", relative, "COMPLETE", sha256=pinned)
+    publish(state, [target])
+    return {"status": "COPIED", "path": relative}
 
 
 def _require_inputs(state):
@@ -907,7 +1140,7 @@ def verify_base_cache(state):
     if inputs["exp020_comparison"]["status"] != "CHECKED":
         return units, references, ["020's identity, config or lock did not verify in phase G"]
     try:
-        index = read_index(state.exp020.fetch(INDEX))
+        index = read_index(state.exp020.fetch(INDEX), units=())  # 020's journal: its own runner's rules
         geometry = inputs["geometry_arrays_sha256"]
         for alias in ALIASES:
             case = state.cases[alias]
@@ -974,7 +1207,7 @@ def decide_base_source(state):
               "references": references if source == "EXP020_CACHE" else {},
               "rule": "card A0.4: every base and round trip verifies (parents, identity, geometry, seed, SHA-256, "
                       "schema) or all 8 are regenerated once in this run; never a mix"}
-    relative = R._unique(state, "checks/base_source.json")
+    relative = _unique(state, "checks/base_source.json")
     path = R._write_json(state, relative, record)
     R._done(state, "check", "base_source", relative, "COMPLETE", source=source)
     publish(state, [path])
@@ -1003,8 +1236,8 @@ def copy_cached_bases(state, units=None):
             original = state.exp020.fetch(src["file"])
             if file_sha256(original) != src["file_sha256"]:
                 raise StopRun(f"020 base {key} changed after its verification")
-            stack = R._unique(state, f"base/{alias}_s{int(seed)}_from020.npz")
-            stem = stack[: -len(".npz")]
+            stem = _free_stem(state, f"base/{alias}_s{int(seed)}_from020", OUTPUT_TAILS)
+            stack = f"{stem}.npz"
             (state.output / stack).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(original, state.output / stack)
             digest = file_sha256(state.output / stack)
@@ -1040,7 +1273,7 @@ def copy_cached_bases(state, units=None):
             continue
         src = source["references"][alias]
         original = state.exp020.fetch(src["file"])
-        relative = R._unique(state, f"references/{alias}_round_trip_from020.npz")
+        relative = _unique(state, f"references/{alias}_round_trip_from020.npz")
         (state.output / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original, state.output / relative)
         digest = file_sha256(state.output / relative)
@@ -1075,7 +1308,7 @@ def compose_check(state):
                          "max_abs_error_in_core": error, "outside_F_exact": exact, "pass": ok})
             if not ok:
                 failed.append(f"{alias}|s{seed}")
-    relative = R._unique(state, "checks/compose.json")
+    relative = _unique(state, "checks/compose.json")
     path = R._write_json(state, relative, {"rows": rows, "tolerance": tolerance, "pass": not failed})
     R._done(state, "check", "compose", relative, "COMPLETE" if not failed else "FAILED")
     publish(state, [path])
@@ -1217,14 +1450,14 @@ def lock_compute(state):
                   "same_device_as_exp020": flags["device"] == state.cfg["parent"]["exp020"]["device"],
                   "note": "C21-09: 020's flags; C21-03 (a proposal, not approved): a different device is reported as "
                           "CROSS_DEVICE, a possible cause of drift"}
-        relative = R._unique(state, "checks/compute.json")
+        relative = _unique(state, "checks/compute.json")
         path = R._write_json(state, relative, record)
         R._done(state, "lock", "compute", relative, "LOCKED", device=flags["device"])
         publish(state, [path])
     else:
         locked = _entry_json(state, "lock", "compute")["flags"]
         if {k: v for k, v in locked.items()} != flags:
-            relative = R._unique(state, f"checks/compute_session{state.session}.json")
+            relative = _unique(state, f"checks/compute_session{state.session}.json")
             path = R._write_json(state, relative, {"flags": flags, "differs_from_lock": True})
             R._done(state, "check", f"compute_session{state.session}", relative, "COMPLETE", differs=True)
             publish(state, [path])
@@ -1265,7 +1498,7 @@ def train_one(state, variant, batch_of, device, flags):
         log_piece_weight=cfg["loss"]["piece_weight"], log=log)
     if earlier and any(e["draw_sha256"] != draws for e in earlier):
         raise StopRun(f"{variant}: the draw stream differs from the variants already trained")
-    checkpoint = R._unique(state, f"checkpoints/{variant}_update{int(t['updates']):06d}.pt")
+    checkpoint = _unique(state, f"checkpoints/{variant}_update{int(t['updates']):06d}.pt")
     digest = save_checkpoint(state.output / checkpoint, model, optimizer, step=t["updates"], arm=variant,
                              identity=state.identity["identity_sha256"])
     reloaded, meta = load_checkpoint(state.output / checkpoint, width=cfg["refiner"]["width"], device=device)
@@ -1278,7 +1511,7 @@ def train_one(state, variant, batch_of, device, flags):
               "checkpoint_sha256": digest, "reload_exact": True, "log": rows, "device": device,
               "compute_flags": flags, "draws": t["draws"], "session": state.session,
               "resume_rule": "no mid-training checkpoint: an interrupted variant is replayed from the start (C21-11)"}
-    relative = R._unique(state, f"train/{variant}.json")
+    relative = _unique(state, f"train/{variant}.json")
     path = R._write_json(state, relative, record)
     R._done(state, "train", variant, relative, "COMPLETE")
     publish(state, [state.output / checkpoint, path])
@@ -1357,8 +1590,9 @@ def sample_output(state, model, tensors, alphas, trained, variant, alias, noise,
                       trace_residual=np.stack([e["residual"][0, 0].numpy() for e in out["trace"]]).astype(np.float32),
                       trace_mask_probs=np.stack([e["mask_probs"][0].numpy() for e in out["trace"]]).astype(np.float32))
     validate_output_arrays(arrays, case["shape"], traced=primary, trace_steps=steps or [])
-    stack = R._unique(state, f"outputs/{variant}/{alias}_n{int(noise)}_b{int(base_seed)}_session{state.session}.npz")
-    stem = stack[: -len(".npz")]
+    stem = _free_stem(state, f"outputs/{variant}/{alias}_n{int(noise)}_b{int(base_seed)}_session{state.session}",
+                      OUTPUT_TAILS)
+    stack = f"{stem}.npz"
     final = state.output / stack
     staging = final.with_name(final.name + ".partial")
     final.parent.mkdir(parents=True, exist_ok=True)
@@ -1415,6 +1649,12 @@ def phase_capacity(state):
 
     _require_inputs(state)
     cfg = state.cfg
+    if R._complete(state, "decision", "capacity"):  # a unit committed once keeps its files (Codex review of r2)
+        decision = _entry_json(state, "decision", "capacity")
+        session = state.completed[("decision", "capacity")]["session"]
+        state.say(f"CAPACITY: the decision was committed in session {session} ({decision.get('decision')}); a later "
+                  "session does not score again (CPU: --rescore)")
+        return {"status": "COMPLETE", "decision": decision}
     needed = [("base", KR.base_key(a, s)) for a in ALIASES for s in all_seeds(cfg)]
     needed += [("check", "compose"), ("check", "zero_residual"), ("check", "base_cavity")]
     missing = [f"{k}|{v}" for k, v in needed if not R._complete(state, k, v)]
@@ -1449,7 +1689,7 @@ def phase_capacity(state):
                     sample_output(state, model, tensors, alphas, trained, variant, alias, noise, base_seed)
                 except Exception as error:  # noqa: BLE001 - recorded as this descriptive output's failure
                     message = redact(f"{type(error).__name__}: {error}")[:300]
-                    relative = R._unique(state, f"outputs/{variant}/{alias}_n{int(noise)}_b{int(base_seed)}_failed.json")
+                    relative = _unique(state, f"outputs/{variant}/{alias}_n{int(noise)}_b{int(base_seed)}_failed.json")
                     path = R._write_json(state, relative, {"key": key, "role": "descriptive", "status": "FAILED",
                                                            "error": message, "session": state.session})
                     _mark_failed(state, "output", key, relative, message)
@@ -1465,7 +1705,7 @@ def phase_capacity(state):
              "decision": f"decision_session{state.session}.json"}
     if "diagnostics" in result:  # r2 (card A5.3)
         names["diagnostics"] = f"diagnostics_session{state.session}.json"
-    written = {name: R._unique(state, relative) for name, relative in names.items()}
+    written = {name: _unique(state, relative) for name, relative in names.items()}
     paths = [R._write_json(state, written["scores"], result["rows"]),
              R._write_json(state, written["traces"], result["traces"]),
              R._write_json(state, written["descriptive"], result["descriptive"]),
@@ -1722,7 +1962,8 @@ def rescore_folder(root):
     entry = index.get(("decision", "capacity"))
     if entry is None:
         return {"equal": None, "differences": ["no stored decision"], "decision": result["decision"]["decision"]}
-    differences = nifti_differences(root, index)
+    problems, checked = manifest_problems(root)  # Codex review of r2: every manifest against the downloaded files
+    differences = [*problems, *nifti_differences(root, index)]
     parts = [("rows", "scores"), ("traces", "traces"), ("descriptive", "descriptive")]
     if "diagnostics" in result or "diagnostics" in entry:  # r2: the stored diagnostics must exist and agree
         if "diagnostics" not in entry or "diagnostics" not in result:
@@ -1734,7 +1975,8 @@ def rescore_folder(root):
         differences += KR.compare_readings(result[name], stored, tolerance=tolerance, path=name)
     stored = json.loads((root / entry["path"]).read_text(encoding="utf-8"))
     differences += KR.compare_readings(result["decision"], stored, tolerance=tolerance, path="decision")
-    return {"equal": not differences, "differences": differences, "decision": result["decision"]["decision"]}
+    return {"equal": not differences, "differences": differences, "decision": result["decision"]["decision"],
+            "manifest_entries_checked": checked}
 
 
 # ------------------------------------------------------------------------------------- status and report ----
@@ -1771,7 +2013,8 @@ def confirmed_paths(index, fetch):
     if not remote:
         return set()
     last = max(remote, key=lambda e: (e.get("session", 0), e["key"]))
-    return set(json.loads(Path(fetch(last["path"])).read_text(encoding="utf-8")))
+    manifest = last.get("manifest") or last["path"]  # r2: a receipt names its manifest; r1: the line names it
+    return set(json.loads(Path(fetch(manifest)).read_text(encoding="utf-8")))
 
 
 def metric(name, values, attempted, *, reason_na="NOT_EVALUABLE"):
@@ -2032,10 +2275,10 @@ def summarize(state):
         R._done(state, "report", f"session{state.session}", None, "FAILED", error=message)
         state.say(f"Report not built ({message}): no summary was written; fix and run summarize again")
         raise
-    paths = [R._write_json(state, R._unique(state, f"summary_session{state.session}.json"), summary),
-             R._write_json(state, R._unique(state, f"status_session{state.session}.json"), report["units"]),
-             R._write_json(state, R._unique(state, f"report_session{state.session}.json"), report)]
-    markdown = state.output / R._unique(state, f"report_session{state.session}.md")
+    paths = [R._write_json(state, _unique(state, f"summary_session{state.session}.json"), summary),
+             R._write_json(state, _unique(state, f"status_session{state.session}.json"), report["units"]),
+             R._write_json(state, _unique(state, f"report_session{state.session}.json"), report)]
+    markdown = state.output / _unique(state, f"report_session{state.session}.md")
     markdown.write_text(text, encoding="utf-8")
     publish(state, [*paths, markdown])
     units = report["units"]
@@ -2121,11 +2364,20 @@ def compare_with_r1(state):
     if state.r1_folder is None:
         state.say("r1's run folder is not open in this session: the J2 table is not built")
         return {"status": "NOT_AVAILABLE"}
-    rows_r1 = r1_scores(state.cfg, state.r1_folder.fetch)
-    rows_r2 = json.loads(R._local(state, entry["scores"]).read_text(encoding="utf-8"))
-    table = {**KM21.j2_replication(rows_r1, rows_r2), "r1_run": state.cfg["parent"]["r1"]["run_tag"],
-             "r1_scores_sha256": state.cfg["parent"]["r1"]["scores_sha256"], "r2_scores": entry["scores"]}
-    relative = R._unique(state, f"comparisons/j2_r1_vs_r2_session{state.session}.json")
+    try:
+        rows_r1 = r1_scores(state.cfg, state.r1_folder.fetch)
+        rows_r2 = json.loads(R._local(state, entry["scores"]).read_text(encoding="utf-8"))
+        table = {**KM21.j2_replication(rows_r1, rows_r2), "r1_run": state.cfg["parent"]["r1"]["run_tag"],
+                 "r1_scores_sha256": state.cfg["parent"]["r1"]["scores_sha256"], "r2_scores": entry["scores"]}
+    except Exception as error:  # noqa: BLE001 - descriptive only: never in the way of the run's own publication
+        message = redact(f"{type(error).__name__}: {error}")[:300]
+        relative = _unique(state, f"comparisons/j2_r1_vs_r2_session{state.session}_failed.json")
+        path = R._write_json(state, relative, {"status": "FAILED", "error": message, "session": state.session})
+        R._done(state, "comparison", f"j2_r1_r2_session{state.session}", relative, "FAILED", error=message)
+        publish(state, [path])
+        state.say(f"J2 table not built ({message}); the run's own files are not affected: run publish_pending")
+        return {"status": "FAILED", "error": message}
+    relative = _unique(state, f"comparisons/j2_r1_vs_r2_session{state.session}.json")
     path = R._write_json(state, relative, table)
     R._done(state, "comparison", f"j2_r1_r2_session{state.session}", relative, "COMPLETE")
     publish(state, [path])
@@ -2152,22 +2404,103 @@ def j2_replication_folders(r1_root, r2_root):
 
 
 def publish_pending(state):
-    """Write the SHA-256 manifest of every run file, sync and confirm on Drive (server MD5); a confirmed manifest
-    makes its units REMOTE_VERIFIED. In the local mode nothing leaves this machine."""
-    files = sorted(p for p in state.output.rglob("*") if p.is_file() and ".partial" not in p.name
-                   and not p.name.startswith("manifest_"))
-    manifest = {R._rel(state, p): file_sha256(p) for p in files}
-    relative = R._unique(state, f"manifest_session{state.session}.json")
+    """The session's final publication (Codex review of r2, 13/12/2026).
+
+    1. The files the journal owes (``owed_files``: config, identity, plan, every line's files and every record's
+       files), the ones this runtime lacks fetched from Drive (MD5 checked); a missing or unreadable one, or a file
+       whose recorded SHA-256 differs, stops here: nothing is confirmed.
+    2. An immutable snapshot of the journal (``journal/completed_session<N>.jsonl``) and the SHA-256 manifest of the
+       owed files, the snapshot and every other file of this runtime; the live journal is never in a manifest (it
+       keeps growing), so no hashed file changes afterwards.
+    3. Every file confirmed by the Drive server's MD5 (``confirm``), then a separate receipt
+       (``receipts/remote_session<N>.json``) and its journal line, sent last.
+
+    Returns ``{"confirmed", ...}``: True only when the owed set is complete, the confirmation passed and the last upload
+    (receipt and journal) went through; False otherwise (run the cell again: nothing is lost locally); None in the
+    local mode, where nothing leaves this machine."""
+    owed, unreadable = owed_files(state)
+    missing, differs = [], []
+    for name in sorted(owed):
+        try:
+            R._local(state, name)
+        except (FileNotFoundError, OSError):
+            missing.append(name)
+    for _, entry in journal_lines(state.output / INDEX):
+        record = entry.get("path")
+        if entry["status"] not in COMMITTED or not _run_relative(record) or not (state.output / record).is_file():
+            continue
+        if entry.get("sha256") and file_sha256(state.output / record) != entry["sha256"]:
+            differs.append(record)
+        if record.endswith(".json") and entry["kind"] != "parent":
+            unit = json.loads((state.output / record).read_text(encoding="utf-8"))
+            for name, digest in (("file", "file_sha256"), ("checkpoint", "checkpoint_sha256")):
+                target = unit.get(name) if isinstance(unit, dict) else None
+                if _run_relative(target) and (state.output / target).is_file() and unit.get(digest) and (
+                        file_sha256(state.output / target) != unit[digest]):
+                    differs.append(target)
+    result = {"confirmed": False, "owed": len(owed), "missing": missing, "unreadable": sorted(unreadable),
+              "differs": sorted(set(differs)), "manifest": None, "receipt": None}
+    if missing or unreadable or differs:
+        state.say(f"Not published: {len(missing)} owed file(s) missing, {len(unreadable)} unreadable, "
+                  f"{len(set(differs))} with another SHA-256 (first {(missing + sorted(unreadable) + differs)[:3]})")
+        return result
+    snapshot = _unique(state, f"journal/completed_session{state.session}.jsonl")
+    (state.output / snapshot).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(state.output / INDEX, state.output / snapshot)
+    local = {R._rel(state, p) for p in state.output.rglob("*") if p.is_file() and ".partial" not in p.name}
+    names = sorted((set(owed) | local) - {INDEX})
+    manifest = {name: file_sha256(state.output / name) for name in names}
+    relative = _unique(state, f"manifest_session{state.session}.json")
     path = R._write_json(state, relative, manifest)
-    publish(state, [path])
+    publish(state, [state.output / snapshot, path])
+    result.update(files=len(manifest) + 1, manifest=relative, snapshot=snapshot)
     confirmed = state.drive.confirm()
-    if confirmed:
-        R._done(state, "remote", f"session{state.session}", relative, "CONFIRMED", files=len(manifest))
-        publish(state, [])
-        state.sync_pending = set()
     if confirmed is None:
         state.say("LOCAL mode: the run stays on this machine (LOCAL_VERIFIED only)")
-    else:
-        state.say("Every file confirmed by the Drive server" if confirmed else
-                  "Not every file is on Drive yet: run this cell again before closing the session")
-    return {"confirmed": confirmed, "files": len(manifest) + 1}
+        return {**result, "confirmed": None}
+    if not confirmed:
+        state.say("Not every file is on Drive yet: run this cell again before closing the session")
+        return result
+    receipt = {"session": state.session, "manifest": relative, "manifest_sha256": file_sha256(path),
+               "snapshot": snapshot, "snapshot_sha256": manifest[snapshot], "files": len(manifest) + 1,
+               "owed": len(owed), "confirmed_by": "Drive server MD5 of every file of this runtime",
+               "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    receipt_relative = _unique(state, f"receipts/remote_session{state.session}.json")
+    receipt_path = R._write_json(state, receipt_relative, receipt)
+    R._done(state, "remote", f"session{state.session}", receipt_relative, "CONFIRMED", manifest=relative,
+            files=len(manifest) + 1)
+    final = publish(state, [receipt_path])  # the receipt, then the journal last
+    result["receipt"] = receipt_relative
+    if final.get("failed"):
+        state.say("The receipt or the journal did not reach Drive: run this cell again before closing the session")
+        return result
+    state.sync_pending = set()
+    state.say("Every file confirmed by the Drive server, receipt written")
+    return {**result, "confirmed": True}
+
+
+def manifest_problems(root):
+    """CPU (Codex review of r2): every SHA-256 manifest of a downloaded run folder against the files. A manifest of
+    r1's code hashed the live journal just before its CONFIRMED line was appended: that entry matches when some
+    line prefix of today's journal has its SHA-256 (the journal only grows). Returns ``(problems, checked)``."""
+    import hashlib
+
+    root, problems, checked = Path(root), [], 0
+    journal = (root / INDEX).read_bytes() if (root / INDEX).is_file() else b""
+    prefixes = set()
+    if journal:
+        cut = 0
+        for line in journal.splitlines(keepends=True):
+            cut += len(line)
+            prefixes.add(hashlib.sha256(journal[:cut]).hexdigest())
+    for manifest in sorted(root.glob("manifest_session*.json")):
+        for name, digest in json.loads(manifest.read_text(encoding="utf-8")).items():
+            checked += 1
+            if name == INDEX:
+                if digest not in prefixes:
+                    problems.append(f"{manifest.name}: {name} matches no line prefix of the journal")
+            elif not (root / name).is_file():
+                problems.append(f"{manifest.name}: {name} is missing")
+            elif file_sha256(root / name) != digest:
+                problems.append(f"{manifest.name}: {name} has another SHA-256")
+    return problems, checked

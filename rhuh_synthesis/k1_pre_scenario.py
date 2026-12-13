@@ -35,8 +35,9 @@ Geometry (card B1.2–B1.5), all on the whole frame:
   never moves toward a target and no slice is zero-filled.
 - Tiles: ``k1_tiled_sampling.tile_origins`` over F inside the generated box (z band × the bounding box of the crop's
   covered columns, see that module's choices).
-- Lock: one SHA-256 over the geometry version, the PreCase hash, K0, K1s, F, alpha, the tile origins, the band and the
-  box, computed before any target is read (``verify_lock`` recomputes it).
+- Lock: one SHA-256 over the geometry version, the PreCase hash, K0, K1s, F, alpha, every U array present (U_K0; U_K1s
+  only when the K pair is valid), the tile origins, the band and the box, computed before any target is read
+  (``verify_lock`` recomputes it). The arrays are hashed with their names, so adding or dropping a U breaks the lock.
 
 PRE-only entry. ``pre_scenario_inputs`` accepts only a ``PreCase``, its locked ``PreGeometry``, a ``Scenario`` (K0 or
 K1s, presence 0 or 1) and an integer seed, and returns the band arrays, band-relative tiles, the seed's single band
@@ -78,7 +79,7 @@ from .scaffold import core_mask
 from .skeleton_geometry import dilate_mm, erode_mm, footprint
 
 SCHEMA = "k1-022-pre-bundle-v1"
-GEOMETRY_VERSION = "k1-022-pre-geometry-v1"
+GEOMETRY_VERSION = "k1-022-pre-geometry-v2"  # v2: the lock also hashes the U arrays (v1 locks and cache keys are void)
 PRE_KEYS = ("pre_image", "pre_label", "pre_foreground", "frame_affine")
 POST_KEYS = ("post_image", "label", "post_foreground", "post_support")
 ROLES = ("train", "val")  # the PRE path never takes a test case
@@ -484,11 +485,15 @@ class PreGeometry:
 
 
 def lock_sha256(case_sha256, arrays, tiles, band, box):
-    """The B1.6 lock: geometry version, PreCase hash, K0, K1s, F, alpha, tiles, band and box."""
+    """The B1.6 lock: geometry version, PreCase hash, K0, K1s, F, alpha, every ``U_*`` array present in ``arrays``
+    (U_K0 always, U_K1s only when the K pair is valid: the U that ``pre_scenario_inputs`` hands to sampling), tiles,
+    band and box. ``KG.arrays_sha256`` hashes each array's name, dtype, shape and bytes, so the set of U names is part
+    of the lock: changing, dropping or adding a U changes it."""
+    us = {name: arrays[name] for name in arrays if name.startswith("U_")}
     digest = hashlib.sha256(GEOMETRY_VERSION.encode())
     digest.update(case_sha256.encode())
     digest.update(KG.arrays_sha256({"K0": arrays["K0"], "K1s": arrays["K1s"], "F": arrays["F"],
-                                    "alpha": arrays["alpha"], "tiles": np.asarray(tiles, np.int64)}).encode())
+                                    "alpha": arrays["alpha"], **us, "tiles": np.asarray(tiles, np.int64)}).encode())
     digest.update(_json_sha256({"band": [band["start"], band["stop"]], "box": [list(b) for b in box],
                                 "tile": list(TILE), "stride": list(STRIDE)}).encode())
     return digest.hexdigest()

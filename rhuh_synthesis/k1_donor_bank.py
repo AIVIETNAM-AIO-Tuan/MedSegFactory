@@ -10,6 +10,8 @@ manifest). The query side is PRE-only: ``PreCase.from_export`` reads ``PRE_KEYS`
 carries PRE content hashes only, and ``query_hash`` refuses any POST field, so the query's POST can change, vanish or
 be unreadable without changing the prior, the ranking, the weights or the cache keys.
 
+- QC: ``Donor.qc`` is ``pass``, ``fail`` or ``pending`` and defaults to ``pending`` (a donor whose QC was never
+  checked); only an explicit ``pass`` is eligible, the others are audited as ``QC_PENDING`` / ``QC_FAIL``.
 - ``retrieval_key`` (C2.5): the H centroid in RAS mm, per axis, from the lower edge of the A bounding box divided by
   its size (A = the export's PRE foreground, voxel centres); ``log(|H| / |A|)``; ``log((|T| + 1) / (|H| + 1))``.
   H = ``scaffold.core_mask`` (PRE IDs 1, 3), T = PRE IDs 1, 2, 3. Refused when H is empty, leaves A, or touches the
@@ -21,7 +23,9 @@ be unreadable without changing the prior, the ranking, the weights or the cache 
   lowered; the fallback returns the base unchanged and is not a used prior); else the top 3 with stable
   ``softmax(-distance)`` weights (max weight and ``1 / sum(w^2)`` reported), the uniform control on the same three, and
   the wrong-donor control: the first three non-top-3 eligible donors in ``sha256(query|donor|2026)`` order with the
-  same weight sequence. Excluded donors never come back through that permutation.
+  same weight sequence. Excluded donors never come back through that permutation. ``MIN_DONORS`` = 6 and ``TOP_K``
+  = 3 are locked by the card, not arguments; ``check_controls`` raises (a code error) before a plan whose controls
+  break these rules is returned.
 - ``aggregate`` (C2.4, C2.6): 4 slots x 24 = 96 numbers. ``"bank"`` standardises every active dimension by the mean
   and population sd of the query's eligible donors (floor 1e-6, non-varying dimension 0), inactive slots exactly 0,
   ``NO_SIGNAL`` before averaging when no active dimension varies (E0 exempt: always the zero vector). ``"l2"`` averages
@@ -112,14 +116,15 @@ class PreCase:
 
 @dataclass(frozen=True)
 class Donor:
-    """One bank entry: identity, its own input hash (PRE and POST of the donor), raw retrieval key, group, QC."""
+    """One bank entry: identity, its own input hash (PRE and POST of the donor), raw retrieval key, group, QC
+    (``pending`` until checked; only ``pass`` is eligible)."""
 
     alias: str
     identity: Identity
     input_hash: str
     key: tuple
     compatible: str
-    qc: str = "pass"
+    qc: str = "pending"
 
     def __post_init__(self):
         key = tuple(float(v) for v in self.key)
@@ -278,25 +283,54 @@ def fallback(base):
     return base
 
 
-def plan_query(query, roster, *, compatible, salt, control_seed=CONTROL_SEED, min_donors=MIN_DONORS, top_k=TOP_K):
-    """The query's donors, weights and controls; see the module docstring. ``query`` is a ``Query``."""
+def check_controls(plan):
+    """Raise ``AssertionError`` (a code error, never a data outcome) unless a ``PRIOR_AVAILABLE`` plan keeps the card's
+    controls (C2.6): ``TOP_K`` distinct top donors with ``TOP_K`` weights; the uniform control on the same donors with
+    ``TOP_K`` weights of 1 / ``TOP_K``; the wrong-donor control on ``TOP_K`` distinct donors, none in the top set, with
+    the top's weight sequence (one weight per donor); every control donor in the eligible set."""
+    top, weights = list(plan["top"]), list(plan["weights"])
+    uniform, wrong = plan["uniform_control"], plan["wrong_donor_control"]
+    donors = list(wrong["donors"])
+    broken = []
+    if len(top) != TOP_K or len(set(top)) != TOP_K or len(weights) != TOP_K:
+        broken.append(f"top: {len(set(top))} distinct donors and {len(weights)} weights, not {TOP_K}")
+    if list(uniform["donors"]) != top or list(uniform["weights"]) != [1.0 / TOP_K] * TOP_K:
+        broken.append(f"uniform control: not the top donors with {TOP_K} weights of 1/{TOP_K}")
+    if len(donors) != TOP_K or len(set(donors)) != TOP_K:
+        broken.append(f"wrong-donor control: {len(set(donors))} distinct donors, not {TOP_K}")
+    if set(donors) & set(top):
+        broken.append("wrong-donor control overlaps the top set")
+    if len(wrong["weights"]) != len(donors) or list(wrong["weights"]) != weights:
+        broken.append(f"wrong-donor control: {len(wrong['weights'])} weights for {len(donors)} donors, or not the "
+                      "top's weight sequence")
+    if not (set(top) | set(donors)) <= set(plan["eligible"]):
+        broken.append("a control donor outside the eligible set")
+    if broken:
+        raise AssertionError(f"{plan['query']}: the plan breaks the card's controls ({'; '.join(broken)}): a code error")
+
+
+def plan_query(query, roster, *, compatible, salt, control_seed=CONTROL_SEED):
+    """The query's donors, weights and controls; see the module docstring. ``query`` is a ``Query``. ``MIN_DONORS``
+    and ``TOP_K`` are the card's values, not arguments; ``check_controls`` runs before a plan is returned."""
     eligible, audit = eligible_donors(query, roster, compatible=compatible)
     out = {"query": query.alias, "compatible": compatible, "audit": audit, "eligible": [d.alias for d in eligible]}
-    if len(eligible) < min_donors:
+    if len(eligible) < MIN_DONORS:
         return {**out, "status": "NO_PRIOR_AVAILABLE", "prior_used": False,
-                "reason": f"{len(eligible)} eligible donors < {min_donors}"}
+                "reason": f"{len(eligible)} eligible donors < {MIN_DONORS}"}
     ranked = rank(query.key, eligible, salt=salt)
-    top = ranked[:top_k]
+    top = ranked[:TOP_K]
     weights = softmax_weights([d for _, d in top])
     top_aliases = {d.alias for d, _ in top}
-    wrong = control_order(query.alias, [d for d in eligible if d.alias not in top_aliases], seed=control_seed)[:top_k]
-    return {**out, "status": "PRIOR_AVAILABLE", "prior_used": True,
+    wrong = control_order(query.alias, [d for d in eligible if d.alias not in top_aliases], seed=control_seed)[:TOP_K]
+    plan = {**out, "status": "PRIOR_AVAILABLE", "prior_used": True,
             "ranking": [{"donor": d.alias, "distance": dist} for d, dist in ranked],
             "top": [d.alias for d, _ in top], "weights": weights.tolist(),
             "max_weight": float(weights.max()), "effective_donors": float(1.0 / np.sum(weights ** 2)),
-            "uniform_control": {"donors": [d.alias for d, _ in top], "weights": [1.0 / top_k] * top_k},
+            "uniform_control": {"donors": [d.alias for d, _ in top], "weights": [1.0 / TOP_K] * TOP_K},
             "wrong_donor_control": {"donors": [d.alias for d in wrong], "weights": weights.tolist(),
                                     "seed": control_seed}}
+    check_controls(plan)
+    return plan
 
 
 def _active_dims(arm):
