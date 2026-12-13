@@ -95,6 +95,16 @@ BASE_NPZ_KEYS = {"frame", "image_latents", "mask_latents", "patch_start_zyx"}
 OUTPUT_KEYS = {"residual", "mask_probs", "refiner_labels", "image", "labels", "affine", "alpha", "edit"}
 TRACE_KEYS = {"trace_steps", "trace_timesteps", "trace_residual", "trace_mask_probs"}
 OUTPUT_TAILS = (".npz", ".npz.partial", ".json", "_image.nii.gz", "_labels.nii.gz")  # the files of one base or output
+EXPERIMENT = "EXP-2026-021"
+# Another experiment that reuses this runner's phases, journal, publication and scoring registers an adapter here
+# (EXP-2026-025: ``k1_025_run``); a config's ``experiment`` picks it. EXP-2026-021 itself has no adapter and takes the
+# code paths below exactly as before. An adapter provides: ``roles(cfg)``, ``spec_of(cfg, variant)``,
+# ``code_files(cfg)``, ``validate_run_tag(cfg, run_tag)``, ``build_model(cfg, variant)``,
+# ``start_record(cfg, variant, model)``, ``check_starts(cfg, records)``, ``save_checkpoint(path, model, optimizer, *,
+# cfg, variant, step, identity)``, ``load_checkpoint(path, *, cfg, variant, device, identity)``,
+# ``verify_reload(model, reloaded, meta, *, cfg, variant, step, identity)`` and ``decision_extras(*, cfg, roles, rows,
+# decision, rule, rule021)``.
+EXPERIMENTS = {}
 
 
 @dataclass
@@ -192,9 +202,39 @@ EXPECTED_CASE = ("k_patch_voxels", "F_voxels", "alpha_core_voxels", "cavity_roi_
 R1_PARENT_KEYS = ("backend_sha", "drive_run", "run_tag", "version", "scores_file", "scores_sha256", "device", "role")
 
 
+def register_experiment(name, adapter):
+    """Register another experiment's adapter (see ``EXPERIMENTS``); EXP-2026-021 itself is never registered."""
+    if not isinstance(name, str) or not name.startswith("EXP-") or name == EXPERIMENT:
+        raise ValueError(f"cannot register {name!r}: another experiment's name only")
+    if EXPERIMENTS.get(name, adapter) is not adapter:
+        raise ValueError(f"{name} is already registered with another adapter")
+    EXPERIMENTS[name] = adapter
+
+
+def adapter_of(cfg):
+    """None for EXP-2026-021; the registered adapter of another experiment; an unknown experiment is refused."""
+    name = cfg.get("experiment") if isinstance(cfg, dict) else None
+    if name == EXPERIMENT:
+        return None
+    if name in EXPERIMENTS:
+        return EXPERIMENTS[name]
+    raise ValueError(f"no runner adapter for experiment {name!r} (import its module first)")
+
+
+def snapshot_config(snapshot):
+    """The experiment config inside a run folder's ``config.json``: its one key besides ``frozen``, named as the
+    config's own ``experiment``."""
+    keys = [key for key in snapshot if key != "frozen"]
+    if len(keys) != 1 or not isinstance(snapshot[keys[0]], dict) or snapshot[keys[0]].get("experiment") != keys[0]:
+        raise ValueError("config.json must hold one experiment's config, under its own name, and the frozen parents")
+    return snapshot[keys[0]]
+
+
 def revision_roles(cfg):
-    """The revision table of a config (``k1_021_revisions``), read from its version only."""
-    return RV.revision_spec(cfg["version"])
+    """The revision table of a config (``k1_021_revisions``), read from its version only; another experiment's role
+    table comes from its adapter."""
+    adapter = adapter_of(cfg)
+    return RV.revision_spec(cfg["version"]) if adapter is None else adapter.roles(cfg)
 
 
 def variants_of(cfg):
@@ -209,7 +249,12 @@ def tags_of(cfg):
 
 def validate_run_tag(cfg, run_tag):
     """020's pattern and prefix rule, then the revision's: r2 takes exactly its registered tag; r1 keeps the prefix
-    rule but may not take a tag registered to another revision (card A5.2: no tag matched by its prefix only)."""
+    rule but may not take a tag registered to another revision (card A5.2: no tag matched by its prefix only).
+    Another experiment's adapter checks its own tags."""
+    adapter = adapter_of(cfg)
+    if adapter is not None:
+        adapter.validate_run_tag(cfg, run_tag)
+        return run_tag
     KR.validate_run_tag(cfg, run_tag)
     revision = revision_roles(cfg)["revision"]
     exact = RUN_TAGS.get(revision)
@@ -411,8 +456,20 @@ def output_key(variant, alias, noise, base):
 
 
 def spec_of(cfg, variant):
+    adapter = adapter_of(cfg)
+    if adapter is not None:
+        return adapter.spec_of(cfg, variant)
     return CL.variant_spec(variant, piece_weight=cfg["loss"]["piece_weight"],
                            contrast_weight=cfg["loss"]["contrast_weight"], version=cfg["version"])
+
+
+def code_files(cfg):
+    """The ``rhuh_synthesis`` files a run's identity hashes: ``CODE`` plus the revision's own (r3: the A6.5 module);
+    another experiment names its own."""
+    adapter = adapter_of(cfg)
+    if adapter is not None:
+        return tuple(adapter.code_files(cfg))
+    return (*CODE, *revision_roles(cfg).get("code", ()))
 
 
 def planned_keys(cfg):
@@ -490,8 +547,8 @@ def build_identity(cfg, frozen, run_tag, repo, parents, *, local=False):
     identity = {"experiment": cfg["experiment"], "version": cfg["version"], "run_tag": run_tag,
                 "config_sha256": R._json_sha(cfg),
                 "frozen_sha256": {name: R._json_sha(value) for name, value in sorted(frozen.items())},
-                "code_sha256": {f"rhuh_synthesis/{name}": KR.lf_sha256(repo / "rhuh_synthesis" / name) for name in CODE
-                                if (repo / "rhuh_synthesis" / name).is_file()},
+                "code_sha256": {f"rhuh_synthesis/{name}": KR.lf_sha256(repo / "rhuh_synthesis" / name)
+                                for name in code_files(cfg) if (repo / "rhuh_synthesis" / name).is_file()},
                 "git_sha": git.stdout.strip() if git.returncode == 0 else None,
                 "git_dirty": bool(dirty.stdout.strip()) if dirty.returncode == 0 else None,
                 "parents": dict(sorted(parents.items())), "scope": cfg["scope"], "oracle": cfg["oracle"],
@@ -702,7 +759,7 @@ def new_state(*, cfg, frozen, run_tag, output, drive, repo, data_root, k1_record
         state.completed = read_index(output / INDEX)
         state.session = 1 + sum(1 for kind, _ in state.completed if kind == "session")
     else:
-        files.append(write_once_json(output / "config.json", {"EXP-2026-021": cfg, "frozen": frozen})[0])
+        files.append(write_once_json(output / "config.json", {cfg["experiment"]: cfg, "frozen": frozen})[0])
         files.append(write_once_json(output / "identity.json", identity)[0])
         files.append(write_once_json(output / "plan.json", plan(cfg, identity))[0])
     session = {"session": state.session, "resumed": state.resumed, "hardware": state.hardware, "mode": identity["mode"],
@@ -1478,13 +1535,23 @@ def train_one(state, variant, batch_of, device, flags):
     )
 
     cfg, t = state.cfg, state.cfg["training"]
+    adapter = adapter_of(cfg)
     spec = spec_of(cfg, variant)
     earlier = [_entry_json(state, "train", v) for v in variants_of(cfg) if R._complete(state, "train", v)]
     R._done(state, "train", variant, None, "STARTED")
-    model = build_refiner(cfg["refiner"]["width"], seed=t["seed"]).to(device)
-    start = state_sha256(model)
-    if earlier and any(e["start_sha256"] != start for e in earlier):
-        raise StopRun(f"{variant}: the initial weights differ from the variants already trained")
+    if adapter is None:
+        model = build_refiner(cfg["refiner"]["width"], seed=t["seed"]).to(device)
+        start = state_sha256(model)
+        if earlier and any(e["start_sha256"] != start for e in earlier):
+            raise StopRun(f"{variant}: the initial weights differ from the variants already trained")
+        start_record = {}
+    else:  # another experiment: its own model families and start rules (EXP-2026-025: a hash per family)
+        model = adapter.build_model(cfg, variant).to(device)
+        start_record = dict(adapter.start_record(cfg, variant, model))
+        start = start_record.pop("start_sha256")
+        problems = adapter.check_starts(cfg, [*earlier, {"variant": variant, "start_sha256": start, **start_record}])
+        if problems:
+            raise StopRun(f"{variant}: " + "; ".join(problems))
 
     def log(row):
         state.say(f"  {variant} update {row['update']}: loss {row['loss']:.4f} (CE0 {row['ce0']:.4f}, CEbal "
@@ -1499,14 +1566,24 @@ def train_one(state, variant, batch_of, device, flags):
     if earlier and any(e["draw_sha256"] != draws for e in earlier):
         raise StopRun(f"{variant}: the draw stream differs from the variants already trained")
     checkpoint = _unique(state, f"checkpoints/{variant}_update{int(t['updates']):06d}.pt")
-    digest = save_checkpoint(state.output / checkpoint, model, optimizer, step=t["updates"], arm=variant,
-                             identity=state.identity["identity_sha256"])
-    reloaded, meta = load_checkpoint(state.output / checkpoint, width=cfg["refiner"]["width"], device=device)
-    if (not same_weights(model, reloaded) or meta["step"] != t["updates"] or meta["arm"] != variant
-            or meta["identity"] != state.identity["identity_sha256"]):
-        raise StopRun(f"{variant}: the checkpoint reload differs from the trained weights or the run's identity")
+    if adapter is None:
+        digest = save_checkpoint(state.output / checkpoint, model, optimizer, step=t["updates"], arm=variant,
+                                 identity=state.identity["identity_sha256"])
+        reloaded, meta = load_checkpoint(state.output / checkpoint, width=cfg["refiner"]["width"], device=device)
+        if (not same_weights(model, reloaded) or meta["step"] != t["updates"] or meta["arm"] != variant
+                or meta["identity"] != state.identity["identity_sha256"]):
+            raise StopRun(f"{variant}: the checkpoint reload differs from the trained weights or the run's identity")
+    else:
+        digest = adapter.save_checkpoint(state.output / checkpoint, model, optimizer, cfg=cfg, variant=variant,
+                                         step=t["updates"], identity=state.identity["identity_sha256"])
+        reloaded, meta = adapter.load_checkpoint(state.output / checkpoint, cfg=cfg, variant=variant, device=device,
+                                                 identity=state.identity["identity_sha256"])
+        problems = adapter.verify_reload(model, reloaded, meta, cfg=cfg, variant=variant, step=t["updates"],
+                                         identity=state.identity["identity_sha256"])
+        if problems or not same_weights(model, reloaded):
+            raise StopRun(f"{variant}: the checkpoint reload differs from the trained model: {problems or 'weights'}")
     record = {"variant": variant, "mode": spec["mode"], "spec": spec, "updates": int(t["updates"]),
-              "seconds": seconds, "parameters": parameter_count(model), "start_sha256": start,
+              "seconds": seconds, "parameters": parameter_count(model), "start_sha256": start, **start_record,
               "final_sha256": state_sha256(model), "draw_sha256": draws, "checkpoint": checkpoint,
               "checkpoint_sha256": digest, "reload_exact": True, "log": rows, "device": device,
               "compute_flags": flags, "draws": t["draws"], "session": state.session,
@@ -1633,7 +1710,12 @@ def load_trained(state, variant, device):
     path = R._local(state, trained["checkpoint"])
     if file_sha256(path) != trained["checkpoint_sha256"]:
         raise StopRun(f"{variant}: the checkpoint file differs from its recorded SHA-256")
-    model, meta = load_checkpoint(path, width=state.cfg["refiner"]["width"], device=device)
+    adapter = adapter_of(state.cfg)
+    if adapter is not None:  # its metadata (architecture, query, version, arm, identity...) is checked before loading
+        model, meta = adapter.load_checkpoint(path, cfg=state.cfg, variant=variant, device=device,
+                                              identity=state.identity["identity_sha256"])
+    else:
+        model, meta = load_checkpoint(path, width=state.cfg["refiner"]["width"], device=device)
     if (meta["arm"] != variant or meta["step"] != state.cfg["training"]["updates"]
             or meta["identity"] != state.identity["identity_sha256"]):
         raise StopRun(f"{variant}: the checkpoint belongs to another variant, budget or run identity")
@@ -1755,9 +1837,10 @@ def score_folder(root, *, fetch=None):
     rescoring call this same function). Descriptive outputs are scored with their own status and never decide."""
     root = Path(root)
     fetch = fetch or (lambda relative: root / relative)
-    cfg = _json_at(fetch, "config.json")["EXP-2026-021"]
-    roles = RV.revision_spec(cfg["version"])  # the run's own revision, from its snapshot (card A5.2 item 4)
-    variants, second = roles["order"], roles["revision"] != "r1"
+    cfg = snapshot_config(_json_at(fetch, "config.json"))
+    roles = revision_roles(cfg)  # the run's own revision, from its snapshot (card A5.2 item 4)
+    adapter = adapter_of(cfg)
+    variants, features, diagnosed = roles["order"], RV.features(roles), RV.diagnostics_of(roles)
     rule, rule021 = cfg["evaluation"], cfg["evaluation_021"]
     index = read_index(fetch(INDEX))
 
@@ -1767,7 +1850,7 @@ def score_folder(root, *, fetch=None):
     def stop(**reason):
         out = {"rows": [], "traces": {}, "descriptive": {},
                "decision": KM21.run_reading([], None, rule, rule021, roles=roles, **reason)}
-        if second:
+        if "diagnostics" in features:
             out["diagnostics"] = {"status": "NOT_SCORED", "reason": next(iter(reason.values()))}
         return out
 
@@ -1802,18 +1885,23 @@ def score_folder(root, *, fetch=None):
     trained = {v: _json_at(fetch, index[("train", v)]["path"]) for v in variants if complete("train", v)}
     starts = {t["start_sha256"] for t in trained.values()}
     draws = {t["draw_sha256"] for t in trained.values()}
-    if len(starts) > 1 or len(draws) > 1:
+    if adapter is None and (len(starts) > 1 or len(draws) > 1):
         problems.append("the variants differ in initial weights or draws")
-    if second:  # card A5.2 item 4 and A5.4.3: each variant trained with its revision's spec, its log kept
+    if adapter is not None:  # one draw stream for every arm; the starts by the experiment's own rule
+        if len(draws) > 1:
+            problems.append("the variants differ in draws")
+        problems += list(adapter.check_starts(cfg, list(trained.values())))
+    if "spec_check" in features:  # card A5.2 item 4 and A5.4.3: each variant trained with its revision's spec
         for variant, record in trained.items():
             if record.get("spec") != _plain(spec_of(cfg, variant)):
-                problems.append(f"train {variant}: trained with another spec than r2's (mode, weights or shell "
-                                "gradient)")
+                problems.append(f"train {variant}: trained with another spec than {roles['revision']}'s (mode, "
+                                "weights or shell gradient)")
             if not record.get("log"):
                 problems.append(f"train {variant}: its training log is missing")
     devices = sorted({t["compute_flags"]["device"] for t in trained.values()})
     rows, traces, descriptive = [], {}, {"outputs": [], "swapped": {}, "base_dependence": {}}
-    images, cases = {}, {}  # r2's diagnostics: the J1/J2/J3 primary images and each case's masks
+    images, cases = {}, {}  # the A5.3 diagnostics: the diagnosed variants' primary images and each case's masks
+    a65 = {}  # card A6.5 (r3, EXP-2026-025): the tables of each variant and case, from the saved arrays
     for alias in ALIASES:
         meta = lock["cases"][alias]
         g = _npz_at(fetch, meta["npz"])
@@ -1826,7 +1914,7 @@ def score_folder(root, *, fetch=None):
                   "components": record["components"], "component_masks": list(g["components"]),
                   "shells": list(g["shells"]), "spacing": record["spacing_zyx_mm"], "rule": rule,
                   "case_status": record["case_status"]}
-        if second:
+        if "diagnostics" in features:
             loss_shells = CL.case_selectors(record["components"], list(g["components"]), list(g["shells"]),
                                             g["alpha"], g["valid"])[0]["contrast_shells"]
             cases[alias] = {"post": g["post"], "valid": g["valid"], "edit": g["edit"], "rim": g["rim"],
@@ -1882,7 +1970,7 @@ def score_folder(root, *, fetch=None):
                                            base_seed=base_seed, image=out["image"], labels=out["labels"], base=base,
                                            base_mae=base_mae, **common)
                 rows.append(row)
-                if second and primary and variant in KM21.DIAGNOSTIC_VARIANTS:
+                if "diagnostics" in features and primary and variant in diagnosed["variants"]:
                     images[(variant, alias, int(base_seed))] = out["image"]
                 if primary and TRACE_KEYS <= set(out):
                     traces[key] = KM21.trace_readings(out, base, g["alpha"], g["post"], record["components"],
@@ -1899,6 +1987,11 @@ def score_folder(root, *, fetch=None):
             descriptive["base_dependence"][f"{variant}|{alias}"] = {
                 name: KM.output_agreement(outputs[a], outputs[b], g["edit"], g["valid"])
                 if a in outputs and b in outputs else None for name, (a, b) in pairs.items()}
+            if "a65" in features:
+                from . import k1_021_a65 as KA65
+
+                a65[f"{variant}|{alias}"] = KA65.case_tables(outputs, g, record, alias=alias, variant=variant,
+                                                             rule=rule, rule021=rule021, roles=roles)
     flags = ["MIXED_DEVICES"] if len(devices) > 1 else []
     if devices and devices != [cfg["parent"]["exp020"]["device"]]:
         flags.append("CROSS_DEVICE")
@@ -1908,10 +2001,20 @@ def score_folder(root, *, fetch=None):
                                 cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles)
     decision["devices"] = devices
     decision["base_source"] = source
+    if adapter is not None:  # the experiment's own readings (EXP-2026-025: its card's decision table)
+        extras = adapter.decision_extras(cfg=cfg, roles=roles, rows=rows, decision=decision, rule=rule,
+                                         rule021=rule021)
+        if set(extras) & set(decision):
+            raise ValueError(f"an adapter may not replace the decision's keys {sorted(set(extras) & set(decision))}")
+        decision.update(extras)
     result = {"rows": rows, "traces": traces, "descriptive": descriptive, "decision": decision}
-    if second:
-        result["diagnostics"] = {**KM21.r2_diagnostics(rows, images, cases, rule021),
+    if "diagnostics" in features:
+        result["diagnostics"] = {**KM21.r2_diagnostics(rows, images, cases, rule021, roles=roles),
                                  "decision_table": KM21.decision_table(rows, decision, rule, rule021, roles)}
+        if "a65" in features:
+            from . import k1_021_a65 as KA65
+
+            result["diagnostics"]["a65"] = KA65.run_tables(a65, roles=roles, rule021=rule021)
     return result
 
 
@@ -1957,7 +2060,7 @@ def rescore_folder(root):
     root = Path(root)
     result = json.loads(json.dumps(score_folder(root), allow_nan=False))
     index = read_index(root / INDEX)
-    tolerance = float(json.loads((root / "config.json").read_text(encoding="utf-8"))["EXP-2026-021"][
+    tolerance = float(snapshot_config(json.loads((root / "config.json").read_text(encoding="utf-8")))[
         "evaluation_021"]["rescore_tolerance"])
     entry = index.get(("decision", "capacity"))
     if entry is None:
@@ -2071,7 +2174,7 @@ def report_record(cfg, index, decision, *, sync_pending=(), confirmed=()):
                             **variant_metrics(reading, roles)}
     out = {"units": states, "decision": decision.get("decision"), "selection": decision.get("selection"),
            "drift": (decision.get("drift") or {}).get("status"), "metrics": metrics}
-    if roles["revision"] != "r1":
+    if RV.features(roles):
         out.update(revision=roles["revision"], recovery=(decision.get("recovery") or {}).get("status"))
     return out
 
@@ -2137,7 +2240,7 @@ def write_output_figures(state, result):
         fig.tight_layout()
         paths.append(KR._save_figure(state, fig, f"{alias}_references_real"))
         plt.close(fig)
-    if revision_roles(state.cfg)["revision"] != "r1":
+    if "diagnostics" in RV.features(revision_roles(state.cfg)):
         paths += write_slice_figures(state, result)
     for path in paths:
         R._done(state, "figure", Path(path).stem, R._rel(state, path), "COMPLETE")

@@ -1,7 +1,7 @@
-"""EXP-2026-021 (card ``experiments/registry/EXP-2026-021.md``, A1, A1.1 and A5): the refiner variants of each
+"""EXP-2026-021 (card ``experiments/registry/EXP-2026-021.md``, A1, A1.1, A5 and A6): the refiner variants of each
 revision and their losses, on the 020 refiner, lock, draws and budget.
 
-Variants (card table A1; J3 is r2's, card A5.1), the "mode" is what the 020 core understands:
+Variants (card table A1; J3 is r2's, card A5.1; J4 is r3's, card A6.3), the "mode" is what the 020 core understands:
 
 ======== ====== ==================== ===================================================== =========
 variant  mode   mask loss            image loss                                            revisions
@@ -10,9 +10,16 @@ R0       read   CE0 (020)            residual locked at 0                       
 J0       joint  CE0 (020)            MSE (020)                                             r1, r2
 R1       read   CEbal                residual locked at 0                                  r1, r2
 J1       joint  CEbal                MSE (020)                                             r1, r2
-J2       joint  CEbal                MSE (020) + 0.10 Lcontrast                            r1, r2
-J3       joint  CEbal                MSE (020) + 0.10 Lcontrast, shell mean detached       r2
+J2       joint  CEbal                MSE (020) + 0.10 Lcontrast                            r1, r2, r3
+J3       joint  CEbal                MSE (020) + 0.10 Lcontrast, shell mean detached       r2, r3
+J4       joint  CEbal                MSE (020) + 0.10 Lcontrast, half the shell gradient   r3
 ======== ====== ==================== ===================================================== =========
+
+J4 (card A6.3) changes only the backward pass through the shell mean m: ``m_eff = m.detach() + 0.5 (m - m.detach())``,
+so D and the loss keep J2's value at the same tensors; with e = D_hat - D_ref, each piece voxel gets 2e/(|H| |c|) and
+each shell voxel -2 g e/(|H| |shell|) from Lcontrast before its coefficient, g = 1 (J2), 0 (J3) or 0.5 (J4). From r3 on
+a spec states g as ``shell_gradient`` next to ``detach_shell``; the two must agree (``detach_shell`` exactly when
+g = 0). g = 1 and g = 0 take J2's and J3's own expressions, so those variants compute as before.
 
 ``k1_021_revisions`` holds the single table of which variants a revision (config version) trains, in what order,
 which are candidates and controls, the selection order, the comparators and the expected unit counts; the loss, the
@@ -52,7 +59,13 @@ import numpy as np
 import torch
 
 from .joint_pixel3d import cosine_schedule
-from .k1_021_revisions import REVISIONS, VARIANT_TABLE, VERSION_R1, revision_spec
+from .k1_021_revisions import (
+    REVISIONS,
+    SHELL_GRADIENT,
+    VARIANT_TABLE,
+    VERSION_R1,
+    revision_spec,
+)
 from .k1_joint_refine_model import TrainingDraws, refiner_loss
 
 VARIANTS = REVISIONS[VERSION_R1]["order"]  # r1's variants (the default revision of every function below)
@@ -61,21 +74,61 @@ HEADS = ("image_head", "mask_head")
 
 def variant_spec(variant, *, piece_weight, contrast_weight, version=VERSION_R1):
     """``{"variant", "mode", "piece_weight", "contrast_weight", "detach_shell"}`` of a variant of ``version``'s
-    revision: R0/J0 get 0 and 0, R1/J1 w and 0, J2 and J3 w and lambda; only J3 detaches the shell mean. A variant
-    outside the revision (J3 in r1) is refused."""
-    order = revision_spec(version)["order"]
+    revision: R0/J0 get 0 and 0, R1/J1 w and 0, J2, J3 and J4 w and lambda; only J3 detaches the shell mean. From r3
+    on the spec also states the number ``shell_gradient`` (1, 0 or 0.5 with Lcontrast, None without). A variant
+    outside the revision (J3 in r1, J4 in r2) is refused."""
+    roles = revision_spec(version)
+    order = roles["order"]
     if variant not in order:
-        raise ValueError(f"variant must be one of {order} in {revision_spec(version)['revision']}")
+        raise ValueError(f"variant must be one of {order} in {roles['revision']}")
     for name, value in (("piece_weight", piece_weight), ("contrast_weight", contrast_weight)):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
             raise ValueError(f"{name} must be a finite number")
     if not 0.0 < float(piece_weight) < 1.0 or float(contrast_weight) <= 0.0:
         raise ValueError("piece_weight must lie in (0, 1) and contrast_weight must be positive")
     row = VARIANT_TABLE[variant]
-    return {"variant": variant, "mode": row["mode"],
+    spec = {"variant": variant, "mode": row["mode"],
             "piece_weight": float(piece_weight) if row["mask_loss"] == "CEbal" else 0.0,
             "contrast_weight": float(contrast_weight) if row["contrast"] else 0.0,
             "detach_shell": bool(row["detach_shell"])}
+    if "shell_gradient_factor" in roles:  # r3 on (card A6.3): the number g; r1 and r2 keep their stored form
+        factor = roles["shell_gradient_factor"].get(variant)
+        if row["contrast"] and (factor is None or float(factor) != SHELL_GRADIENT[variant]):
+            raise ValueError(f"{variant}: the revision's shell gradient differs from the variant table")
+        spec["shell_gradient"] = float(factor) if row["contrast"] else None
+    check_spec(spec)
+    return spec
+
+
+def shell_factor(detach_shell=False, shell_gradient=None):
+    """The factor g of the direct gradient through the shell mean from a spec's two fields (card A6.3): without a
+    number, 0 when ``detach_shell`` and 1 otherwise (r1, r2). A number must be finite, in [0, 1], not a bool, and
+    agree with ``detach_shell`` (True exactly when g = 0); anything else is refused."""
+    if not isinstance(detach_shell, bool):
+        raise TypeError("detach_shell must be a bool")
+    if shell_gradient is None:
+        return 0.0 if detach_shell else 1.0
+    if (isinstance(shell_gradient, bool) or not isinstance(shell_gradient, (int, float))
+            or not math.isfinite(float(shell_gradient)) or not 0.0 <= float(shell_gradient) <= 1.0):
+        raise ValueError("shell_gradient must be a finite number in [0, 1] (not a bool)")
+    if detach_shell != (float(shell_gradient) == 0.0):
+        raise ValueError("detach_shell and shell_gradient disagree (detach_shell is True exactly when g = 0)")
+    return float(shell_gradient)
+
+
+def check_spec(spec):
+    """A loss spec's own consistency (also for another experiment's arms, EXP-2026-025): the mode, the two weights
+    and the shell gradient; returns g. Contrast-free specs may not state a shell gradient."""
+    if spec.get("mode") not in ("read", "joint"):
+        raise ValueError("a spec's mode must be read or joint")
+    for name in ("piece_weight", "contrast_weight"):
+        value = spec.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+            raise ValueError(f"a spec's {name} must be a finite number")
+    g = shell_factor(spec.get("detach_shell", False), spec.get("shell_gradient"))
+    if float(spec["contrast_weight"]) == 0.0 and (spec.get("shell_gradient") is not None or spec.get("detach_shell")):
+        raise ValueError("a spec without Lcontrast states no shell gradient")
+    return g
 
 
 # --------------------------------------------------------------------------------------------- selectors ----
@@ -248,15 +301,17 @@ def composed_image(condition, residual):
     return condition[:, 0] + condition[:, 3] * residual[:, 0]
 
 
-def contrast_loss(x_hat, post, contrast_pieces, contrast_shells, *, detach_shell=False):
+def contrast_loss(x_hat, post, contrast_pieces, contrast_shells, *, detach_shell=False, shell_gradient=None):
     """``{"value", "terms"}``: Lcontrast over every (row, component) of H, each component weighing the same, D_c(POST)
     detached; ``terms`` lists (row, index, d_hat, d_ref). An empty H gives ``x_hat.sum() * 0`` (zero gradient, graph
     kept). ``x_hat`` and ``post`` are [batch, Z, Y, X]; a row's term depends on that row only.
 
     ``detach_shell`` (J3, card A5.1) detaches the shell mean of X_hat: the values are those of the default (J2) at
-    the same tensors; the piece voxels get the same gradient and the shell voxels none from this loss."""
-    if not isinstance(detach_shell, bool):
-        raise TypeError("detach_shell must be a bool")
+    the same tensors; the piece voxels get the same gradient and the shell voxels none from this loss.
+    ``shell_gradient`` (card A6.3, r3 on) states the factor g as a number, checked against ``detach_shell``
+    (``shell_factor``): g = 1 is J2's expression, g = 0 J3's, and 0 < g < 1 uses m.detach() + g (m - m.detach())
+    (J4: 0.5), so every g gives the same values and the shell voxels get g times J2's gradient."""
+    g = shell_factor(detach_shell, shell_gradient)
     _batch_volume(x_hat, "X_hat")
     if not torch.is_tensor(post) or tuple(post.shape) != tuple(x_hat.shape):
         raise ValueError("POST must be [batch, Z, Y, X] like X_hat")
@@ -271,10 +326,13 @@ def contrast_loss(x_hat, post, contrast_pieces, contrast_shells, *, detach_shell
             shell = _mask(shell, x_hat[b], f"shell {index} of row {b}")
             if bool((piece & shell).any()):
                 raise ValueError(f"row {b}: a shell overlaps its piece")
-            if detach_shell:
+            if g == 0.0:
                 d_hat.append(x_hat[b][piece].mean() - x_hat[b][shell].mean().detach())
-            else:
+            elif g == 1.0:
                 d_hat.append(x_hat[b][piece].mean() - x_hat[b][shell].mean())
+            else:
+                m = x_hat[b][shell].mean()
+                d_hat.append(x_hat[b][piece].mean() - (m.detach() + g * (m - m.detach())))
             d_ref.append((post[b][piece].mean() - post[b][shell].mean()).detach())
             terms.append((b, index))
     if not d_hat:
@@ -309,7 +367,8 @@ def variant_loss(model, batch, *, alphas, timesteps, noise, spec, log_piece_weig
         if lam > 0.0:
             x_hat = composed_image(batch["condition"], out["outputs"]["residual"])
             contrast = contrast_loss(x_hat, batch["post"], selectors.contrast_pieces, selectors.contrast_shells,
-                                     detach_shell=bool(spec.get("detach_shell", False)))
+                                     detach_shell=bool(spec.get("detach_shell", False)),
+                                     shell_gradient=spec.get("shell_gradient"))
             loss = loss + lam * contrast["value"]
     return {"loss": loss, "mask_ce": out["mask_ce"], "residual_mse": out["residual_mse"], "outputs": out["outputs"],
             "balanced": balanced, "contrast": contrast,

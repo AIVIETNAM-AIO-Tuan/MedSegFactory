@@ -1,5 +1,5 @@
-"""EXP-2026-021 revisions (card ``experiments/registry/EXP-2026-021.md``, A1 and A5.2 item 4): the one table of the
-refiner variants of each revision, their roles and the expected unit counts.
+"""EXP-2026-021 revisions (card ``experiments/registry/EXP-2026-021.md``, A1, A5.2 item 4 and A6): the one table of
+the refiner variants of each revision, their roles and the expected unit counts.
 
 The loss (``k1_component_loss``), the evaluator (``k1_021_metrics``) and the runner (``k1_021_run``) all read this
 table; none keeps its own list of variants (the implementation note of card A5.3). A revision is named by its config
@@ -12,9 +12,20 @@ R0       read   CE0       no       -              r1, r2
 J0       joint  CE0       no       -              r1, r2
 R1       read   CEbal     no       -              r1, r2
 J1       joint  CEbal     no       -              r1, r2
-J2       joint  CEbal     yes      kept           r1, r2
-J3       joint  CEbal     yes      detached       r2
+J2       joint  CEbal     yes      kept (g = 1)   r1, r2, r3
+J3       joint  CEbal     yes      detached (0)   r2, r3
+J4       joint  CEbal     yes      half (g = 0.5) r3
 ======== ====== ========= ======== ============== =========
+
+R0 to J3 belong to r3 too. The shell gradient g is the factor of the direct gradient of Lcontrast through the shell
+mean (card A6.3): ``m_eff = m.detach() + g (m - m.detach())``. A bool cannot hold 0.5, so from r3 on a variant's spec
+carries the number ``shell_gradient`` next to ``detach_shell``; r1's and r2's specs keep their stored form (no new
+key), so their rescoring is unchanged.
+
+What each revision adds to the run (``features``): r1 nothing; r2 the spec check, the diagnostics of card A5.3, the
+recovery reading and the descriptive J2 table against r1; r3 those (the J2/J3 table against r2 instead of r1), the J4
+reading of card A6.4 item 5 and the tables of card A6.5. r1's and r2's features are read from their revision name
+(``LEGACY_FEATURES``), so their tables stay as stored.
 
 The image-loss text a config states for each variant is fixed here too (Codex review of r2, 13/12/2026): a config
 that describes a variant's image loss otherwise (J3 as ``locked at 0``, say) is refused.
@@ -25,6 +36,7 @@ import copy
 
 VERSION_R1 = "k1-021-component-loss-v1"
 VERSION_R2 = "k1-021-component-loss-v2"
+VERSION_R3 = "k1-021-component-loss-v3"
 VARIANT_TABLE = {
     "R0": {"mode": "read", "mask_loss": "CE0", "contrast": False, "detach_shell": False, "image_loss": "locked at 0"},
     "J0": {"mode": "joint", "mask_loss": "CE0", "contrast": False, "detach_shell": False, "image_loss": "MSE"},
@@ -34,7 +46,11 @@ VARIANT_TABLE = {
            "image_loss": "MSE + contrast"},
     "J3": {"mode": "joint", "mask_loss": "CEbal", "contrast": True, "detach_shell": True,
            "image_loss": "MSE + contrast with the shell mean detached"},
+    "J4": {"mode": "joint", "mask_loss": "CEbal", "contrast": True, "detach_shell": False,
+           "image_loss": "MSE + contrast with half of the shell-mean gradient"},
 }
+# The factor g of the direct gradient through the shell mean (card A6.3), for the variants with Lcontrast.
+SHELL_GRADIENT = {"J2": 1.0, "J3": 0.0, "J4": 0.5}
 REVISIONS = {
     VERSION_R1: {
         "revision": "r1", "version": VERSION_R1, "order": ("R0", "J0", "R1", "J1", "J2"),
@@ -58,7 +74,30 @@ REVISIONS = {
         "tags": ("SIX_VARIANTS_SAME_START_AND_DRAWS", "J3_SHELL_MEAN_DETACHED"),
         "counts": {"planned_units": 85, "outputs": 60, "primary_outputs": 36, "traced_outputs": 36,
                    "rows_with_bases": 68, "trained_variants": 6}},
+    VERSION_R3: {
+        "revision": "r3", "version": VERSION_R3, "order": ("R0", "J0", "R1", "J1", "J2", "J3", "J4"),
+        "candidates": ("J0", "J1", "J2", "J3", "J4"), "controls": ("R0", "R1"),
+        "comparators": {"J0": "R0", "J1": "R1", "J2": "R1", "J3": "R1", "J4": "R1"},
+        "previous": {"J1": "J0", "J2": "J1", "J3": "J2", "J4": "J3"},
+        # card A6 and the r3 handoff: J4 against R1 (A2), J3 step by step, J2 reported; J3 keeps J2 and J1
+        "also_against": {"J3": "J1", "J4": "J2"},
+        "shell_gradient": {"J2": "kept", "J3": "detached", "J4": "half"},
+        "shell_gradient_factor": {"J2": 1.0, "J3": 0.0, "J4": 0.5},
+        "tags": ("SEVEN_VARIANTS_SAME_START_AND_DRAWS", "J3_SHELL_MEAN_DETACHED", "J4_HALF_SHELL_GRADIENT"),
+        "features": ("spec_check", "diagnostics", "recovery", "j4_reading", "a65", "history_r2"),
+        "diagnostic_variants": ("J1", "J2", "J3", "J4"),
+        "diagnostic_pairs": (("J3", "J2"), ("J3", "J1"), ("J2", "J1"), ("J4", "J2"), ("J4", "J3"), ("J4", "J1")),
+        "cavity_pairs": (("J3", "J2"), ("J3", "J1"), ("J4", "J2"), ("J4", "J3"), ("J4", "J1")),
+        "code": ("k1_021_a65.py",),  # the card A6.5 tables (r3's identity hashes it too)
+        "counts": {"planned_units": 96, "outputs": 70, "primary_outputs": 42, "traced_outputs": 42,
+                   "rows_with_bases": 78, "trained_variants": 7}},
 }
+# What r1 and r2 add to a run, read from their names (their tables keep the form their runs were planned with).
+LEGACY_FEATURES = {"r1": (), "r2": ("spec_check", "diagnostics", "recovery", "history_r1")}
+# r2's diagnostics (card A5.3), for the tables that do not name their own: the variants, the image-change pairs and
+# the cavity-change pairs.
+LEGACY_DIAGNOSTICS = {"r2": {"variants": ("J1", "J2", "J3"), "pairs": (("J3", "J2"), ("J3", "J1"), ("J2", "J1")),
+                             "cavity_pairs": (("J3", "J2"), ("J3", "J1"))}}
 REVISION_OF = {spec["revision"]: version for version, spec in REVISIONS.items()}
 
 
@@ -70,7 +109,7 @@ def revision_spec(version):
 
 
 def version_of(revision):
-    """The config version of a revision name (``r1`` or ``r2``); anything else is refused."""
+    """The config version of a revision name (``r1``, ``r2`` or ``r3``); anything else is refused."""
     if not isinstance(revision, str) or revision not in REVISION_OF:
         raise ValueError(f"unknown EXP-2026-021 revision {revision!r}: one of {sorted(REVISION_OF)}")
     return REVISION_OF[revision]
@@ -89,3 +128,29 @@ def image_losses(version):
 def modes(version):
     """``{variant: "read" | "joint"}`` of a revision, in its order."""
     return {v: VARIANT_TABLE[v]["mode"] for v in revision_spec(version)["order"]}
+
+
+def features(roles):
+    """What a run of this role table adds (see the module text): the table's own ``features``, else its revision's
+    legacy ones (r1, r2), else nothing. Another experiment reusing the runner (EXP-2026-025) names its own."""
+    if "features" in roles:
+        return tuple(roles["features"])
+    return LEGACY_FEATURES.get(roles.get("revision"), ())
+
+
+def diagnostics_of(roles):
+    """``{"variants", "pairs", "cavity_pairs"}`` of the card A5.3 diagnostics of a role table: its own, else r2's;
+    empty lists when the table has no diagnostics."""
+    if "diagnostics" not in features(roles):
+        return {"variants": (), "pairs": (), "cavity_pairs": ()}
+    if "diagnostic_variants" in roles:
+        return {"variants": tuple(roles["diagnostic_variants"]),
+                "pairs": tuple(tuple(pair) for pair in roles["diagnostic_pairs"]),
+                "cavity_pairs": tuple(tuple(pair) for pair in roles["cavity_pairs"])}
+    return copy.deepcopy(LEGACY_DIAGNOSTICS["r2"])
+
+
+def shell_gradient_factor(roles, variant):
+    """The number g of a variant in a role table that states it (r3 on, EXP-2026-025); None when the table keeps the
+    bool only (r1, r2) or the variant has no Lcontrast."""
+    return (roles.get("shell_gradient_factor") or {}).get(variant)

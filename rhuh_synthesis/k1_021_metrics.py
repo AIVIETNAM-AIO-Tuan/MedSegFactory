@@ -350,9 +350,10 @@ def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9):
 def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None, cache_reused=None, flags=(),
                 roles=None):
     """Every variant's label, the drift check, the comparisons with R and the selection J0 -> J1 -> J2 (r2: -> J3,
-    and the recovery reading of card A5.3). r1's reading is unchanged (no r2 key is added for r1)."""
+    and the recovery reading of card A5.3). r1's reading is unchanged (no r2 key is added for r1). What a table adds
+    is read from its features (``RV.features``): any feature adds the revision's name, "recovery" the A5.3 reading."""
     roles = _roles(roles)
-    order, candidates, second = roles["order"], roles["candidates"], roles["revision"] != "r1"
+    order, candidates, features = roles["order"], roles["candidates"], RV.features(roles)
     scope = ("two TRAIN cases, oracle scaffold and oracle support S: capacity only; no PROMOTE, no generalization, "
              "no population CI; synthetic images and labels, not ground truth")
     if blocked or inconclusive:
@@ -360,8 +361,9 @@ def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None
         out = {"decision": label, "reason": blocked or inconclusive, "variants": {
             v: {"variant": v, "decision": label, "classification": None} for v in order},
             "drift": None, "selection": None, "next": "STOP", "flags": sorted(set(flags)), "scope": scope}
-        if second:
+        if features:
             out["revision"] = roles["revision"]
+        if "recovery" in features:
             out["recovery"] = {"status": "NOT_EVALUATED", "classification": None,
                                "reason": f"the run is {label} before any variant reading"}
         return out
@@ -415,9 +417,10 @@ def run_reading(rows, rows020, rule, rule021, *, blocked=None, inconclusive=None
            "selection": selection, "next": step, "notes": notes,
            "flags": sorted(set(flags) | {f for v in candidates for f in readings[v].get("flags", [])}),
            "scope": scope}
-    if second:
-        recovery = recovery_reading(readings)
+    if features:
         out["revision"] = roles["revision"]
+    if "recovery" in features:
+        recovery = recovery_reading(readings)
         out["recovery"] = {**recovery, "classification": recovery["status"]}
         if blocked:
             out["recovery"].update(status="NOT_EVALUATED", reason=f"the run is BLOCKED ({blocked[:200]}); the "
@@ -661,12 +664,14 @@ def z_errors(image, post, valid, edit):
             for z in range(image.shape[0])]
 
 
-DIAGNOSTIC_VARIANTS = ("J1", "J2", "J3")
-DIAGNOSTIC_PAIRS = (("J3", "J2"), ("J3", "J1"), ("J2", "J1"))
+DIAGNOSTIC_VARIANTS = RV.LEGACY_DIAGNOSTICS["r2"]["variants"]  # r2's; a run reads its own (``RV.diagnostics_of``)
+DIAGNOSTIC_PAIRS = RV.LEGACY_DIAGNOSTICS["r2"]["pairs"]
 
 
-def r2_diagnostics(rows, images, cases, rule021):
-    """Card A5.3 "Chẩn đoán, không thêm ngưỡng", J1/J2/J3 by case and primary seed, from the saved arrays:
+def r2_diagnostics(rows, images, cases, rule021, roles=None):
+    """Card A5.3 "Chẩn đoán, không thêm ngưỡng", J1/J2/J3 by case and primary seed, from the saved arrays (another
+    role table names its own variants and pairs, ``RV.diagnostics_of``: r3 adds J4, EXP-2026-025 has J1/J2/S2/X2;
+    r2's table is the default and reads as before):
 
     - the cavity table: L, rim mean, kappa, their distances to the absolute gate, and the changes J3-J2, J3-J1;
     - the rim decomposition (intersection with the loss's rET shells vs the rest) and the mean change on valid ∩ F
@@ -678,13 +683,15 @@ def r2_diagnostics(rows, images, cases, rule021):
     ``images[(variant, alias, seed)]`` are the output images; ``cases[alias]`` holds ``post``, ``valid``, ``edit``,
     ``rim``, ``level``, ``pieces`` (every reference component mask) and ``shells`` (the loss's H shells). No new
     threshold: the distances use the card's gates only."""
-    keyed = {v: KM._rows(rows, v)[0] for v in DIAGNOSTIC_VARIANTS}
+    plan = RV.diagnostics_of(RV.revision_spec(RV.VERSION_R2) if roles is None else roles)
+    variants, image_pairs, cavity_pairs = plan["variants"], plan["pairs"], plan["cavity_pairs"]
+    keyed = {v: KM._rows(rows, v)[0] for v in variants}
     table, pairs, pieces, others = [], [], [], []
     for alias in ALIASES:
         case = cases[alias]
         for seed in DECISION_SEEDS:
             entry = {"alias": alias, "seed": seed}
-            for v in DIAGNOSTIC_VARIANTS:
+            for v in variants:
                 row = keyed[v].get((alias, seed))
                 if row is None or not row.get("finite"):
                     entry[v] = None
@@ -705,13 +712,13 @@ def r2_diagnostics(rows, images, cases, rule021):
                                "out_of_unit_range_fraction": row["base_guard"]["out_of_unit_range_fraction"],
                                "z_mae_in_F": None if image is None else z_errors(image, case["post"], case["valid"],
                                                                                  case["edit"])})
-            for new, old in (("J3", "J2"), ("J3", "J1")):
+            for new, old in cavity_pairs:
                 a, b = entry.get(new), entry.get(old)
                 entry[f"delta_{new}_{old}"] = None if a is None or b is None else {
                     name: a[name] - b[name] for name in ("L", "rim_mean_f", "kappa")
                     if a[name] is not None and b[name] is not None}
             table.append(entry)
-            for new, old in DIAGNOSTIC_PAIRS:
+            for new, old in image_pairs:
                 a, b = images.get((new, alias, seed)), images.get((old, alias, seed))
                 if a is None or b is None:
                     pairs.append({"alias": alias, "seed": seed, "new": new, "old": old, "status": "MISSING_OUTPUT"})
