@@ -797,15 +797,29 @@ def _k1_record(path, parent):
     return record
 
 
+def config_for(repo_root, revision="r1", config=None):
+    """The run's effective config: a registered EXP-2026-021 revision's (``load_config``), or another experiment's
+    config already loaded and checked by its own module (``config``; its adapter must be registered). An
+    EXP-2026-021 config is never passed in: it is always read from its registered revision file."""
+    if config is None:
+        return load_config(repo_root, revision)
+    if revision != "r1":
+        raise ValueError("give a revision of EXP-2026-021 or another experiment's loaded config, not both")
+    if not isinstance(config, dict) or adapter_of(config) is None:
+        raise ValueError("an EXP-2026-021 config is read from its registered revision, never passed in")
+    return config
+
+
 def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive/MyDrive/RHUH-GBM",
-            local_root="/content/k1_021", say=print, revision="r1"):
+            local_root="/content/k1_021", say=print, revision="r1", config=None):
     """Colab: K1's record and EXP-2026-020's run folder read only (r2 also r1's run folder, for the descriptive J2
     table), then the new run folder (a real Drive write first), config, identity and plan. Nothing is loaded on the
-    GPU here. ``revision`` picks the registered config (r1 by default)."""
+    GPU here. ``revision`` picks the registered config (r1 by default); another experiment passes its own loaded
+    ``config`` instead (``config_for``)."""
     from .drive_api import DriveInventory, DriveRun
 
     repo = Path(repo_root).resolve()
-    cfg = load_config(repo, revision)
+    cfg = config_for(repo, revision, config)
     frozen = R.load_frozen(repo, cfg)
     validate_run_tag(cfg, run_tag)
     local_root = Path(local_root).resolve()
@@ -841,12 +855,13 @@ def prepare(*, api, repo_root, run_tag, resume=False, drive_rhuh="/content/drive
 
 def check_gpu(cfg, say=print):
     """Before a Colab run folder is created or resumed (Codex review of r2): a CUDA GPU must be present; its type is
-    printed next to the type the parent runs used (r1's for r2, 020's for r1). Another type is allowed and recorded
-    (r1's drift rule, kept): the compute lock marks it and the decision reads CROSS_DEVICE."""
+    printed next to the type the parent runs used (the nearest parent's: r2's for r3, r1's for r2, 020's for r1 and
+    for another experiment without those parents). Another type is allowed and recorded (r1's drift rule, kept): the
+    compute lock marks it and the decision reads CROSS_DEVICE."""
     hardware = R.gpu_information()
     if not hardware.get("cuda") or hardware.get("device") in (None, "cpu"):
         raise RuntimeError("No CUDA GPU in this runtime: the run folder is not created or resumed (choose a GPU)")
-    expected = (cfg["parent"].get("r1") or cfg["parent"]["exp020"])["device"]
+    expected = next(cfg["parent"][name] for name in ("r2", "r1", "exp020") if name in cfg["parent"])["device"]
     same = hardware["device"] == expected
     say(f"GPU: {hardware['device']}; the parent runs used {expected}" + (
         " (same type)" if same else " — another type: recorded, the decision will read CROSS_DEVICE"))
@@ -854,12 +869,13 @@ def check_gpu(cfg, say=print):
 
 
 def prepare_local(*, repo_root, run_tag, data_root, k1_record_path, output_root, resume=False, exp020_root=None,
-                  say=print, revision="r1", r1_root=None):
+                  say=print, revision="r1", r1_root=None, config=None):
     """The declared local mode for phase G on a machine holding the data: no Drive, LOCAL_VERIFIED only. Without
     ``exp020_root`` (a local copy of 020's run folder with its lock) the comparison with 020's geometry lock is
-    NOT_CHECKED_LOCAL; the Colab run always makes it."""
+    NOT_CHECKED_LOCAL; the Colab run always makes it. ``config``: another experiment's loaded config
+    (``config_for``)."""
     repo = Path(repo_root).resolve()
-    cfg = load_config(repo, revision)
+    cfg = config_for(repo, revision, config)
     frozen = R.load_frozen(repo, cfg)
     validate_run_tag(cfg, run_tag)
     k1_record = _k1_record(k1_record_path, cfg["parent"])
