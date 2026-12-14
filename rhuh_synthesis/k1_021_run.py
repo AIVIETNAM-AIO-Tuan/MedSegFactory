@@ -224,20 +224,29 @@ VARIANT_EXTRA = {"r1": (), "r2": ("shell_gradient", "also_against"),
                  "r3": ("shell_gradient", "also_against", "shell_gradient_factor")}
 
 
-def register_experiment(name, adapter):
-    """Register another experiment's adapter (see ``EXPERIMENTS``); EXP-2026-021 itself is never registered."""
+def register_experiment(name, adapter, version=None):
+    """Register another experiment's adapter (see ``EXPERIMENTS``); EXP-2026-021 itself is never registered. With
+    ``version`` the adapter serves only that config version of the experiment (EXP-2026-025 r2 beside r1's adapter,
+    which keeps serving its own version)."""
     if not isinstance(name, str) or not name.startswith("EXP-") or name == EXPERIMENT:
         raise ValueError(f"cannot register {name!r}: another experiment's name only")
-    if EXPERIMENTS.get(name, adapter) is not adapter:
-        raise ValueError(f"{name} is already registered with another adapter")
-    EXPERIMENTS[name] = adapter
+    if version is not None and (not isinstance(version, str) or not version):
+        raise ValueError("a versioned adapter needs a nonempty version text")
+    slot = name if version is None else (name, version)
+    if EXPERIMENTS.get(slot, adapter) is not adapter:
+        raise ValueError(f"{slot} is already registered with another adapter")
+    EXPERIMENTS[slot] = adapter
 
 
 def adapter_of(cfg):
-    """None for EXP-2026-021; the registered adapter of another experiment; an unknown experiment is refused."""
+    """None for EXP-2026-021; the adapter registered for the config's experiment and version, else for its experiment;
+    an unknown experiment is refused."""
     name = cfg.get("experiment") if isinstance(cfg, dict) else None
     if name == EXPERIMENT:
         return None
+    versioned = (name, cfg.get("version")) if isinstance(cfg, dict) and isinstance(cfg.get("version"), str) else None
+    if versioned in EXPERIMENTS:
+        return EXPERIMENTS[versioned]
     if name in EXPERIMENTS:
         return EXPERIMENTS[name]
     raise ValueError(f"no runner adapter for experiment {name!r} (import its module first)")
@@ -1867,6 +1876,8 @@ def phase_capacity(state):
     tensors = case_tensors(state, device)
     batch_of = batch_builder(tensors, cfg["base"]["seeds"])
     alphas = cosine_schedule(cfg["refiner"]["timesteps"]).to(device)
+    early_last = (revision_roles(cfg).get("early_drift") or (None,))[-1]
+    stopped = None
     for variant in variants_of(cfg):
         if not R._complete(state, "train", variant):
             try:
@@ -1901,6 +1912,10 @@ def phase_capacity(state):
         del model
         if device == "cuda":
             torch.cuda.empty_cache()
+        if variant == early_last:  # card 025 §9.3 item 2: before the next arm, also on every resume
+            stopped = _early_check(state)
+            if stopped is not None:
+                break
     result = score_folder(state.output, fetch=lambda relative: R._local(state, relative))
     names = {"scores": f"scores_session{state.session}.json", "traces": f"traces_session{state.session}.json",
              "descriptive": f"descriptive_session{state.session}.json",
@@ -1923,8 +1938,37 @@ def phase_capacity(state):
     state.summary = result
     _say_after_commit(state, "decision", "capacity", lambda: (
         f"Decision: {result['decision']['decision']}; selection {result['decision'].get('selection')}; "
-        f"drift {(result['decision'].get('drift') or {}).get('status')}; next: {result['decision'].get('next')}"))
-    return {"status": "COMPLETE", "decision": result["decision"]}
+        f"drift {(result['decision'].get('drift') or {}).get('status')}; next: {result['decision'].get('next')}"
+        + ("" if stopped is None else f"; stopped early ({stopped['cause']}): "
+           f"{stopped['keys']['done']}/{stopped['keys']['planned']} keys done, {stopped['keys']['not_run']} not run")))
+    return {"status": "COMPLETE", "decision": result["decision"], "stopped_early": stopped is not None}
+
+
+def _early_check(state):
+    """Card 025 §9.3 item 2 inside phase CAPACITY: run ``early_drift`` on the run's local files, record it once per
+    session (an unplanned ``check`` unit, published) and return it when it blocks (the phase then scores and commits
+    the BLOCKED decision and stops), else None. A second call in the same session must give the same status."""
+    early = early_drift(state.output, fetch=lambda relative: R._local(state, relative))
+    early["keys"] = early_keys(state.cfg, state.completed)
+    key = f"early_drift_session{state.session}"
+    if R._complete(state, "check", key):
+        stored = _entry_json(state, "check", key)
+        if stored.get("status") != early["status"] or stored.get("cause") != early["cause"]:
+            raise StopRun(f"CAPACITY: the early drift check changed within session {state.session} "
+                          f"({stored.get('status')} -> {early['status']})")
+    else:
+        relative = _unique(state, f"checks/{key}.json")
+        path = R._write_json(state, relative, {**early, "session": state.session})
+        R._done(state, "check", key, relative, "COMPLETE", early_status=early["status"], cause=early["cause"])
+        publish(state, [path])
+    if early["status"] == "PASS":
+        state.say(f"CAPACITY: early drift check after {'/'.join(early['variants'])}: PASS (A0.5 NO_DRIFT against "
+                  "EXP-2026-020); training goes on")
+        return None
+    state.say(f"CAPACITY: early drift check after {'/'.join(early['variants'])}: {early['cause']} - "
+              f"{early_reason(early)[:300]}; the run stops here: the decision is committed BLOCKED, nothing more is "
+              "trained (card §9.3 item 2)")
+    return early
 
 
 # ------------------------------------------------------------------------------------------------ scoring ----
@@ -1952,15 +1996,25 @@ def swapped_reading(outputs, g, record, rule, seeds):
     return {"status": "OK", "check": KM.swapped_check(values), "values": {f"{a}->{b}": v for (a, b), v in values.items()}}
 
 
-def score_folder(root, *, fetch=None):
+def score_folder(root, *, fetch=None, only=None):
     """Every reading, trace reading and the decision of a run folder from its saved files only (the phase and the CPU
-    rescoring call this same function). Descriptive outputs are scored with their own status and never decide."""
+    rescoring call this same function). Descriptive outputs are scored with their own status and never decide.
+
+    ``only`` (a tuple of variants; ``early_drift`` uses it) scores those variants' trains and outputs with the same
+    code and returns ``{"rows", "problems", "rows020", "cache_reused", "devices", "source"}`` without a decision (no
+    A6.5 tables). A role table with ``early_drift`` (EXP-2026-025 r2, card §9.3 item 2) adds that check to the
+    decision: a failed early check blocks the decision with its cause first."""
     root = Path(root)
     fetch = fetch or (lambda relative: root / relative)
     cfg = snapshot_config(_json_at(fetch, "config.json"))
     roles = revision_roles(cfg)  # the run's own revision, from its snapshot (card A5.2 item 4)
     adapter = adapter_of(cfg)
     variants, features, diagnosed = roles["order"], RV.features(roles), RV.diagnostics_of(roles)
+    if only is not None:
+        unknown = sorted(set(only) - set(variants))
+        if unknown:
+            raise ValueError(f"score_folder(only=...): {unknown} are not variants of this run")
+        variants = tuple(v for v in variants if v in only)
     rule, rule021 = cfg["evaluation"], cfg["evaluation_021"]
     index = read_index(fetch(INDEX))
 
@@ -2115,11 +2169,14 @@ def score_folder(root, *, fetch=None):
             descriptive["base_dependence"][f"{variant}|{alias}"] = {
                 name: KM.output_agreement(outputs[a], outputs[b], g["edit"], g["valid"])
                 if a in outputs and b in outputs else None for name, (a, b) in pairs.items()}
-            if "a65" in features:
+            if "a65" in features and only is None:
                 from . import k1_021_a65 as KA65
 
                 a65[f"{variant}|{alias}"] = KA65.case_tables(outputs, g, record, alias=alias, variant=variant,
                                                              rule=rule, rule021=rule021, roles=roles, bases=verified)
+    if only is not None:  # the early check's part: the same rows and problems, no decision
+        return {"rows": rows, "problems": problems, "rows020": rows020, "cache_reused": source == "EXP020_CACHE",
+                "devices": devices, "source": source}
     flags = ["MIXED_DEVICES"] if len(devices) > 1 else []
     if devices and devices != [cfg["parent"]["exp020"]["device"]]:
         flags.append("CROSS_DEVICE")
@@ -2128,16 +2185,29 @@ def score_folder(root, *, fetch=None):
     pieces = None
     if "j4_reading" in features:  # the 41- and 3-voxel P1 pieces, from the record checked against the config
         pieces = KM21.j4_pieces(records["P1"], cfg["inputs_expected"]["P1"])
+    early = None
+    if roles.get("early_drift"):  # card 025 §9.3 item 2: the same check as after R0 and J0, on the same files
+        early = early_drift(root, fetch=fetch)
+        early["keys"] = early_keys(cfg, index)
+        if early["status"] != "PASS":
+            problems.insert(0, early_reason(early))
     decision = KM21.run_reading(rows, rows020, rule, rule021, blocked="; ".join(problems) if problems else None,
                                 cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles, pieces=pieces)
     decision["devices"] = devices
     decision["base_source"] = source
+    if early is not None:
+        final = decision.get("drift")
+        early["agrees_with_final_drift"] = (None if final is None or early["drift"] is None else
+                                            (final["status"], final["flips"], final["r0_image_not_exact"]) == (
+                                                early["drift"]["status"], early["drift"]["flips"],
+                                                early["drift"]["r0_image_not_exact"]))
+        decision["early_drift"] = early
     if "final_vs_r2" in features:  # descriptive, for the report: which arms repeat r2's final weights bit for bit
         decision["final_weights_vs_r2"] = {arm: entry["same_as_r2"]
                                            for arm, entry in descriptive["final_weights_vs_r2"].items()}
     if adapter is not None:  # the experiment's own readings (EXP-2026-025: its card's decision table)
         extras = adapter.decision_extras(cfg=cfg, roles=roles, rows=rows, decision=decision, rule=rule,
-                                         rule021=rule021)
+                                         rule021=rule021, descriptive=descriptive)
         if set(extras) & set(decision):
             raise ValueError(f"an adapter may not replace the decision's keys {sorted(set(extras) & set(decision))}")
         decision.update(extras)
@@ -2150,6 +2220,61 @@ def score_folder(root, *, fetch=None):
 
             result["diagnostics"]["a65"] = KA65.run_tables(a65, roles=roles, rule021=rule021)
     return result
+
+
+EARLY_DRIFT_RULE = (
+    "card EXP-2026-025 §9.3 item 2: after the outputs of the early arms (R0, J0) and before the third arm is trained, "
+    "score_folder scores those arms' saved trains and outputs with the same code (their SHA-256 included) and "
+    "k1_021_metrics.baseline_drift (A0.5) compares them with the verified EXP-2026-020 scores; PASS only on NO_DRIFT "
+    "with no problem; a missing anchor (NOT_COMPARABLE), a hash or file problem (TECHNICAL) or BASELINE_DRIFT blocks "
+    "the run: the decision is committed BLOCKED with the cause, every flip and the counts of keys done and not run, "
+    "published, and nothing more is trained; re-run on every resume and in every final scoring; no threshold, seed or "
+    "baseline changes")
+
+
+def early_drift(root, *, fetch=None):
+    """Card EXP-2026-025 §9.3 item 2 for a role table with ``early_drift`` (its variants, e.g. ``("R0", "J0")``):
+    the A0.5 check of those arms from the saved files, before any later arm. ``None`` for a table without it."""
+    root = Path(root)
+    fetch = fetch or (lambda relative: root / relative)
+    cfg = snapshot_config(_json_at(fetch, "config.json"))
+    roles = revision_roles(cfg)
+    early = tuple(roles.get("early_drift") or ())
+    if not early:
+        return None
+    if set(early) != set(KM21.EXP020_ARM):
+        raise ValueError(f"early_drift must name the A0.5 arms {sorted(KM21.EXP020_ARM)}, not {list(early)}")
+    head = {"variants": list(early), "rule": EARLY_DRIFT_RULE}
+    part = score_folder(root, fetch=fetch, only=early)
+    if "decision" in part:  # score_folder stopped before scoring (no lock, inputs not READY)
+        return {**head, "status": "BLOCKED", "cause": "TECHNICAL", "problems": [str(part["decision"]["reason"])],
+                "drift": None, "devices": None}
+    if part["problems"]:
+        return {**head, "status": "BLOCKED", "cause": "TECHNICAL", "problems": list(part["problems"]), "drift": None,
+                "devices": part["devices"]}
+    drift = KM21.baseline_drift(part["rows"], part["rows020"], cfg["evaluation"], cache_reused=part["cache_reused"])
+    cause = {"NO_DRIFT": None, "BASELINE_DRIFT": "BASELINE_DRIFT"}.get(drift["status"], "NOT_COMPARABLE")
+    return {**head, "status": "PASS" if cause is None else "BLOCKED", "cause": cause, "problems": [], "drift": drift,
+            "devices": part["devices"]}
+
+
+def early_keys(cfg, index):
+    """The planned keys (the decision's own left out) done and not run, for the early stop's record."""
+    keys = [k for k in planned_keys(cfg) if k != ("decision", "capacity")]
+    done = [k for k in keys if index.get((k[0], str(k[1])), {}).get("status") in ("COMPLETE", "LOCKED")]
+    missing = [f"{kind}|{key}" for kind, key in keys if (kind, key) not in set(done)]
+    return {"planned": len(keys), "done": len(done), "not_run": len(missing), "not_run_keys": missing}
+
+
+def early_reason(early):
+    """The early check's cause, first in a blocked decision's reason."""
+    if early["cause"] == "BASELINE_DRIFT":
+        detail = (early["drift"]["flips"] + early["drift"]["r0_image_not_exact"])[:12]
+    elif early["cause"] == "NOT_COMPARABLE":
+        detail = [early["drift"]["reason"]]
+    else:
+        detail = early["problems"][:6]
+    return f"EARLY_STOP {early['cause']} after {'/'.join(early['variants'])}: " + "; ".join(detail)
 
 
 def nifti_differences(root, index):
