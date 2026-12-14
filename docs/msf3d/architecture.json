@@ -1,0 +1,735 @@
+{
+  "id": "EXP-2026-029",
+  "revision": "design-1",
+  "status": "PROPOSED_DESIGN_ONLY",
+  "runner_config": false,
+  "source": {
+    "vendored_commit": "ffdda33dbcca7049c66c0bed4f00aa60b72fbcc4",
+    "unet_profile": "SD1.5 + MSF DualAttnProcessor",
+    "transfer": "full 3D adaptation",
+    "upstream_file_hashes_lf": {
+      "tutorial_train.py": "235f8522665b9e62e57b48add55716496cf7560b38d21aa3f8295e04fd0e2c17",
+      "predict.py": "0b3a1f1ef207010ead173df810e2662969ac5c999edd3dfedda8c0348dc11d9d",
+      "dataset/dataset.py": "c81aba6a680b7c8e43b5be5c86ab2835777f88c1820cb07aaeeaa3054b8deacf",
+      "medical_pipeline.py": "46b7c71174dbd00c4dab15801296f1a78eff261c29a68b0cb3cc660b7320b1b2",
+      "StableDiffusion/Our_UNet.py": "c695f9c01b0d29e0f1ab38b7b652de2d4277cec33d57b7b0754b9bd48e652323",
+      "StableDiffusion/Our_block.py": "4ae8643d17394b250814dbe45f3923a868998348d113efa0b5ba4722a884e24b",
+      "StableDiffusion/Our_Transformer.py": "23afbc61f33d4103ca5191e16598737c04b59f2cb7b4876feb822466f738c1e0",
+      "StableDiffusion/Our_AttnBlock.py": "79a3ddedf270ab2ad59df0f6abbaa322abac4eec069ee5d303669d736f196c82",
+      "StableDiffusion/Our_Attention.py": "f45451bd154c8eb2cb0e4490c6fd50ab887fbd82631d92fb229527d00d1ca464",
+      "StableDiffusion/Our_Pipe.py": "d719a82d9209d7247f9465d9b931091c7dbbc007c168be6441d6e8eec2935f7c"
+    }
+  },
+  "axes": "B,C,Z,Y,X",
+  "spacing_mm_zyx": [
+    1,
+    1,
+    1
+  ],
+  "min_shape_zyx": [
+    192,
+    192,
+    192
+  ],
+  "multiple": 64,
+  "pre_bbox_margin_mm": 8,
+  "span": "all tokens of one volume at that scale",
+  "query_chunk_requires_all_keys": true,
+  "vae": {
+    "type": "shared AutoencoderKL3D",
+    "trainable_during_diffusion": false,
+    "channels": [
+      128,
+      256,
+      512,
+      512
+    ],
+    "resnets_per_encoder_stage": 2,
+    "resnets_per_decoder_stage": 3,
+    "middle_both": [
+      "resnet",
+      "global_self",
+      "resnet"
+    ],
+    "factor_zyx": [
+      8,
+      8,
+      8
+    ],
+    "in": 3,
+    "out": 3,
+    "posterior_moments": 8,
+    "latent_channels": 4,
+    "scale_expected": 0.18215,
+    "target_posterior": "sample",
+    "pre_posterior": "mean",
+    "codec_reference": "scalar_id_over_max_rgb",
+    "codec_transfer": "class_separated_rgb",
+    "ids": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "threshold_strict": 0.5,
+    "tie": "higher_id"
+  },
+  "text": {
+    "encoder": "CLIPTextModel",
+    "frozen": true,
+    "tokens": 77,
+    "hidden": 768,
+    "streams": [
+      "image",
+      "label"
+    ],
+    "p_drop_exclusive": {
+      "image_only": 0.05,
+      "label_only": 0.05,
+      "both": 0.05,
+      "neither": 0.85
+    },
+    "h": "explicit in both prompts before dropout"
+  },
+  "unet": {
+    "spatial_dims": 3,
+    "share_all_trunk_weights": true,
+    "noisy_channels": 4,
+    "out_channels": 4,
+    "widths": [
+      320,
+      640,
+      1280,
+      1280
+    ],
+    "down_resnet_counts": [
+      2,
+      2,
+      2,
+      2
+    ],
+    "mid_resnet_count": 2,
+    "up_resnet_counts": [
+      3,
+      3,
+      3,
+      3
+    ],
+    "time_embedding": [
+      320,
+      1280,
+      1280
+    ],
+    "group_norm": 32,
+    "resnet_eps": 1e-05,
+    "transformer_gn_eps": 1e-06,
+    "heads": 8,
+    "context_width": 768,
+    "transformer_depth": 1,
+    "dropout": 0.0,
+    "ff": "GEGLU",
+    "ff_multiplier": 4,
+    "attention_order": [
+      "self",
+      "text",
+      "JCA_in_pre_FF_norm",
+      "feed_forward"
+    ],
+    "jca": {
+      "TI": [
+        "Q_image(M)",
+        "K_image(I)",
+        "V_image(I)"
+      ],
+      "TM": [
+        "Q_mask(TI_before_projection)",
+        "K_mask(M)",
+        "V_mask(M)"
+      ],
+      "shared_Wout": true,
+      "share_between_sites": false,
+      "post_norm_residual": "H + FF(N + JCA(N)), N=LN3(H)"
+    },
+    "train_rows": [
+      "I",
+      "M"
+    ],
+    "cfg_rows": [
+      "I+",
+      "I_empty",
+      "M+",
+      "M_empty"
+    ],
+    "non_cfg_rows": [
+      "I",
+      "M"
+    ]
+  },
+  "conditioning": {
+    "reference_in": 4,
+    "pre_scenario_in": 14,
+    "order": [
+      "noisy4",
+      "zPRE4",
+      "mPRE1",
+      "mPRE2",
+      "mPRE3",
+      "K",
+      "F",
+      "alpha"
+    ],
+    "new_input_kernel_channels_init": "zero",
+    "clean_condition_cfg": "repeat for all four groups",
+    "pre_scenario_K": [
+      "K0",
+      "K1s"
+    ],
+    "observed_K": "ANY8(W) & A",
+    "h": [
+      0,
+      1
+    ],
+    "post_allowed_at_pre_scenario": false
+  },
+  "diffusion": {
+    "T": 1000,
+    "beta_schedule": "scaled_linear",
+    "beta_start": 0.00085,
+    "beta_end": 0.012,
+    "prediction_type": "epsilon",
+    "train_t": "independent_uniform_0_999_per_2B_row",
+    "train_noise": "independent_per_stream_and_subject",
+    "loss": "mean MSE over 2B epsilon rows fp32",
+    "sampler": "DDIM",
+    "steps": 50,
+    "spacing": "leading",
+    "steps_offset": 1,
+    "eta": 0.0,
+    "clip_sample": false,
+    "set_alpha_to_one": false,
+    "cfg_scale": 7.5,
+    "t_inference": "shared_clock",
+    "initial_state": "two independent standard Gaussian latent volumes"
+  },
+  "weights": {
+    "conv_transfer": "repeat along kernel depth and divide by kernel depth",
+    "unet2d_expected": 946266244,
+    "unet3d_reference_expected": 2028270724,
+    "unet3d_pre_expected": 2028357124,
+    "vae3d_expected": 245979879,
+    "jca_expected": 86745280
+  },
+  "geometry_example_zyx": [
+    192,
+    192,
+    192
+  ],
+  "stages": [
+    {
+      "name": "D0",
+      "width": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "resnets": 2,
+      "jca_ids": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": "D1",
+      "width": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "resnets": 2,
+      "jca_ids": [
+        3,
+        4
+      ]
+    },
+    {
+      "name": "D2",
+      "width": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "resnets": 2,
+      "jca_ids": [
+        5,
+        6
+      ]
+    },
+    {
+      "name": "D3",
+      "width": 1280,
+      "axes": [
+        3,
+        3,
+        3
+      ],
+      "resnets": 2,
+      "jca_ids": []
+    },
+    {
+      "name": "MID",
+      "width": 1280,
+      "axes": [
+        3,
+        3,
+        3
+      ],
+      "resnets": 2,
+      "jca_ids": [
+        7
+      ]
+    },
+    {
+      "name": "U0",
+      "width": 1280,
+      "axes": [
+        3,
+        3,
+        3
+      ],
+      "resnets": 3,
+      "jca_ids": []
+    },
+    {
+      "name": "U1",
+      "width": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "resnets": 3,
+      "jca_ids": [
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "name": "U2",
+      "width": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "resnets": 3,
+      "jca_ids": [
+        11,
+        12,
+        13
+      ]
+    },
+    {
+      "name": "U3",
+      "width": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "resnets": 3,
+      "jca_ids": [
+        14,
+        15,
+        16
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "index": 1,
+      "stage": "D0",
+      "after_resnet": 1,
+      "source_key": "down_blocks.0.attentions.0.transformer_blocks.0.attn3",
+      "channels": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "tokens": 13824,
+      "heads": 8,
+      "head_dim": 40
+    },
+    {
+      "index": 2,
+      "stage": "D0",
+      "after_resnet": 2,
+      "source_key": "down_blocks.0.attentions.1.transformer_blocks.0.attn3",
+      "channels": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "tokens": 13824,
+      "heads": 8,
+      "head_dim": 40
+    },
+    {
+      "index": 3,
+      "stage": "D1",
+      "after_resnet": 1,
+      "source_key": "down_blocks.1.attentions.0.transformer_blocks.0.attn3",
+      "channels": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "tokens": 1728,
+      "heads": 8,
+      "head_dim": 80
+    },
+    {
+      "index": 4,
+      "stage": "D1",
+      "after_resnet": 2,
+      "source_key": "down_blocks.1.attentions.1.transformer_blocks.0.attn3",
+      "channels": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "tokens": 1728,
+      "heads": 8,
+      "head_dim": 80
+    },
+    {
+      "index": 5,
+      "stage": "D2",
+      "after_resnet": 1,
+      "source_key": "down_blocks.2.attentions.0.transformer_blocks.0.attn3",
+      "channels": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "tokens": 216,
+      "heads": 8,
+      "head_dim": 160
+    },
+    {
+      "index": 6,
+      "stage": "D2",
+      "after_resnet": 2,
+      "source_key": "down_blocks.2.attentions.1.transformer_blocks.0.attn3",
+      "channels": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "tokens": 216,
+      "heads": 8,
+      "head_dim": 160
+    },
+    {
+      "index": 7,
+      "stage": "MID",
+      "after_resnet": 1,
+      "source_key": "mid_block.attentions.0.transformer_blocks.0.attn3",
+      "channels": 1280,
+      "axes": [
+        3,
+        3,
+        3
+      ],
+      "tokens": 27,
+      "heads": 8,
+      "head_dim": 160
+    },
+    {
+      "index": 8,
+      "stage": "U1",
+      "after_resnet": 1,
+      "source_key": "up_blocks.1.attentions.0.transformer_blocks.0.attn3",
+      "channels": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "tokens": 216,
+      "heads": 8,
+      "head_dim": 160
+    },
+    {
+      "index": 9,
+      "stage": "U1",
+      "after_resnet": 2,
+      "source_key": "up_blocks.1.attentions.1.transformer_blocks.0.attn3",
+      "channels": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "tokens": 216,
+      "heads": 8,
+      "head_dim": 160
+    },
+    {
+      "index": 10,
+      "stage": "U1",
+      "after_resnet": 3,
+      "source_key": "up_blocks.1.attentions.2.transformer_blocks.0.attn3",
+      "channels": 1280,
+      "axes": [
+        6,
+        6,
+        6
+      ],
+      "tokens": 216,
+      "heads": 8,
+      "head_dim": 160
+    },
+    {
+      "index": 11,
+      "stage": "U2",
+      "after_resnet": 1,
+      "source_key": "up_blocks.2.attentions.0.transformer_blocks.0.attn3",
+      "channels": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "tokens": 1728,
+      "heads": 8,
+      "head_dim": 80
+    },
+    {
+      "index": 12,
+      "stage": "U2",
+      "after_resnet": 2,
+      "source_key": "up_blocks.2.attentions.1.transformer_blocks.0.attn3",
+      "channels": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "tokens": 1728,
+      "heads": 8,
+      "head_dim": 80
+    },
+    {
+      "index": 13,
+      "stage": "U2",
+      "after_resnet": 3,
+      "source_key": "up_blocks.2.attentions.2.transformer_blocks.0.attn3",
+      "channels": 640,
+      "axes": [
+        12,
+        12,
+        12
+      ],
+      "tokens": 1728,
+      "heads": 8,
+      "head_dim": 80
+    },
+    {
+      "index": 14,
+      "stage": "U3",
+      "after_resnet": 1,
+      "source_key": "up_blocks.3.attentions.0.transformer_blocks.0.attn3",
+      "channels": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "tokens": 13824,
+      "heads": 8,
+      "head_dim": 40
+    },
+    {
+      "index": 15,
+      "stage": "U3",
+      "after_resnet": 2,
+      "source_key": "up_blocks.3.attentions.1.transformer_blocks.0.attn3",
+      "channels": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "tokens": 13824,
+      "heads": 8,
+      "head_dim": 40
+    },
+    {
+      "index": 16,
+      "stage": "U3",
+      "after_resnet": 3,
+      "source_key": "up_blocks.3.attentions.2.transformer_blocks.0.attn3",
+      "channels": 320,
+      "axes": [
+        24,
+        24,
+        24
+      ],
+      "tokens": 13824,
+      "heads": 8,
+      "head_dim": 40
+    }
+  ],
+  "skip_push": [
+    {
+      "source": "stem",
+      "width": 320,
+      "side": 24
+    },
+    {
+      "source": "D0.1",
+      "width": 320,
+      "side": 24
+    },
+    {
+      "source": "D0.2",
+      "width": 320,
+      "side": 24
+    },
+    {
+      "source": "D0.down",
+      "width": 320,
+      "side": 12
+    },
+    {
+      "source": "D1.1",
+      "width": 640,
+      "side": 12
+    },
+    {
+      "source": "D1.2",
+      "width": 640,
+      "side": 12
+    },
+    {
+      "source": "D1.down",
+      "width": 640,
+      "side": 6
+    },
+    {
+      "source": "D2.1",
+      "width": 1280,
+      "side": 6
+    },
+    {
+      "source": "D2.2",
+      "width": 1280,
+      "side": 6
+    },
+    {
+      "source": "D2.down",
+      "width": 1280,
+      "side": 3
+    },
+    {
+      "source": "D3.1",
+      "width": 1280,
+      "side": 3
+    },
+    {
+      "source": "D3.2",
+      "width": 1280,
+      "side": 3
+    }
+  ],
+  "skip_pop": [
+    {
+      "target": "U0.1",
+      "source": "D3.2",
+      "width": 1280,
+      "side": 3
+    },
+    {
+      "target": "U0.2",
+      "source": "D3.1",
+      "width": 1280,
+      "side": 3
+    },
+    {
+      "target": "U0.3",
+      "source": "D2.down",
+      "width": 1280,
+      "side": 3
+    },
+    {
+      "target": "U1.1",
+      "source": "D2.2",
+      "width": 1280,
+      "side": 6
+    },
+    {
+      "target": "U1.2",
+      "source": "D2.1",
+      "width": 1280,
+      "side": 6
+    },
+    {
+      "target": "U1.3",
+      "source": "D1.down",
+      "width": 640,
+      "side": 6
+    },
+    {
+      "target": "U2.1",
+      "source": "D1.2",
+      "width": 640,
+      "side": 12
+    },
+    {
+      "target": "U2.2",
+      "source": "D1.1",
+      "width": 640,
+      "side": 12
+    },
+    {
+      "target": "U2.3",
+      "source": "D0.down",
+      "width": 320,
+      "side": 12
+    },
+    {
+      "target": "U3.1",
+      "source": "D0.2",
+      "width": 320,
+      "side": 24
+    },
+    {
+      "target": "U3.2",
+      "source": "D0.1",
+      "width": 320,
+      "side": 24
+    },
+    {
+      "target": "U3.3",
+      "source": "stem",
+      "width": 320,
+      "side": 24
+    }
+  ],
+  "controls": {
+    "full": "16 joint",
+    "capacity_matched": "16 self replacements inside JCA with same QKV, Wout, order, widths, FFN and site names",
+    "reference": "4-channel text-only",
+    "no_silent_fallback": true
+  }
+}

@@ -539,6 +539,26 @@ class DriveRun:
             _sleep(3 * attempts)
         raise OSError(f"Could not download {relative.as_posix()} after {attempts} attempt(s): {problem}")
 
+    def trash(self, relative):
+        """Move one run file to Drive's trash by ID (EXP-2026-029 resume-checkpoint rotation; recoverable from the
+        trash). Only a plain file inside this run folder, never a folder; every same-named file of that folder (a fresh
+        listing) is trashed. The caller trashes a file only after its successor is confirmed by server MD5. Returns the
+        number of files trashed (0 when the server lists none)."""
+        self.inventory.reset_errors()
+        relative = Path(relative)
+        if relative.is_absolute() or ".." in relative.parts or not relative.name:
+            raise ValueError("trash takes a file path relative to the run folder")
+        folder = self._folder(relative.parent, create=False)
+        if folder is None:
+            return 0
+        found = [item for item in self.inventory.children(folder, refresh=True)
+                 if item["name"] == relative.name and item["mimeType"] != FOLDER]
+        for item in found:
+            _request(_quiet(self.api.files().update(fileId=item["id"], body={"trashed": True},
+                                                    supportsAllDrives=True).execute), f"trash {relative.name}")
+            self.inventory.forget(folder, item["id"])
+        return len(found)
+
     def fetch_folder(self, relative_dir):
         """Download every file of a run subfolder not yet here; returns how many it holds, 0 if absent."""
         folder = self._folder(relative_dir, create=False)
