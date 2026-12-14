@@ -49,6 +49,7 @@ Rules encoded here (researcher, 14/12/2026):
 from __future__ import annotations
 
 import datetime
+import gc
 import hashlib
 import json
 import os
@@ -77,7 +78,8 @@ SAMPLE_ARRAYS = ("image", "ids", "image_raw", "label_raw")
 #   device_record() -> {gpu, capability, memory_bytes, torch, cuda, cudnn, precision}
 #   lock_cohort() -> {lock_sha256, split_sha256_lf, policy_sha256, roles, counts {train_cases, positive_cases,
 #       negative_cases, pieces}, aliases [TRnn], pilot {"P1": TRnn, "N1": TRnn}, pre_lock_before_post: True, ...}
-#   reference(alias) for TRnn, "P1", "N1" -> {pre, post (float [0, 1]), label (uint8 0-3), valid, A, F (bool),
+#   reference(alias) for TRnn, "P1", "N1" -> {pre, post (float [0, 1]), label (uint8 0-3), valid, A, unknown (A minus
+#       POST support, never scored), F (bool),
 #       alpha (float32), W (bool or None), K0, K1s, K_obs (bool), level {mu, brain}, spacing (1, 1, 1),
 #       roi {start, shape} or None, positive (bool)}
 #   load_weights() -> {sources, msf_sha256, msf_counts, parameters {unet_14, unet_4, jca, vae}, arms {arm: {status
@@ -92,7 +94,8 @@ SAMPLE_ARRAYS = ("image", "ids", "image_raw", "label_raw")
 #   start_arm(arm) -> state SHA-256 (must equal init_sha256); resume_arm(arm, payload) -> state SHA-256
 #   train(arm, start_update, stop_update, checkpoint) -> records: training.train_arm with run.py's
 #       checkpoint(update, records) callback after every update
-#   snapshot(arm) -> {"model": state_dict, "optimizer": state_dict} (CPU tensors, torch.load(weights_only=True)-safe)
+#   snapshot(arm, optimizer=True) -> {"model": state_dict, "optimizer": state_dict or None}: the live tensors, saved
+#       at once by torch.save (no full CPU copy; torch.load(weights_only=True)-safe); optimizer=False for a final
 #   state_sha256(arm) -> model state SHA-256; structural_check(arm) -> cross_stream_gradient's four floats
 #   load_final(arm, payload) -> state SHA-256; release(arm) optional (free the GPU)
 #   sample(spec) -> {image, ids, image_raw [3, ...], label_raw [3, ...], x0 {step: (z_image, z_label)}, record
@@ -786,7 +789,11 @@ def ensure_weights(state):
     (hard gates); the device's numeric measurements are stored per device and only add WARN flags."""
     if "W" in state.ready:
         return state.ready["W"]
-    record = plain(state.pipeline.load_weights())
+    record = plain(_call_gpu(state, "W", state.pipeline.load_weights))
+    if record.get("transient_sources"):  # a network failure is never locked as BLOCKED_WEIGHTS
+        raise SessionStop("WEIGHTS_SOURCE_UNAVAILABLE",
+                          f"weight sources could not be read after retries ({record['transient_sources']}); "
+                          "nothing was locked: resume the run later", record)
     check_weights(record, state.cfg, state.spec)
     lock = weights_lock(record)
     if _done(state, "W"):
@@ -1142,13 +1149,14 @@ def _rotate(state):
         state.manifest_pending = False
 
 
-def _snapshot(state, arm):
-    snap = state.pipeline.snapshot(arm)
+def _snapshot(state, arm, kind):
+    """The live state of the arm, written at once by the caller; the optimizer only for a resume checkpoint."""
+    snap = state.pipeline.snapshot(arm, optimizer=kind == "resume")
     return snap, state.pipeline.state_sha256(arm)
 
 
 def _save_checkpoint(state, arm, update, history, records, start, kind):
-    snap, model_sha = _snapshot(state, arm)
+    snap, model_sha = _snapshot(state, arm, kind)
     meta = _meta(state, arm, update, history, kind)
     payload = {**meta, "model": snap["model"]}
     if kind == "resume":
@@ -1183,19 +1191,21 @@ def train_one(state, arm):
     resumes = _resume_units(state, arm)
     entry = {"session": state.session, "device": state.slug, "signature": state.signature}
     if resumes:
-        payload, sidecar = _load_checkpoint(state, resumes[-1][1], arm, "resume")
-        sha = p.resume_arm(arm, payload)
+        payload, sidecar = _call_gpu(state, "T", _load_checkpoint, state, resumes[-1][1], arm, "resume")
+        sha = _call_gpu(state, "T", p.resume_arm, arm, payload)
+        start_update = int(payload["update"])
+        history = list(payload["device_history"])
+        del payload  # the CPU copy of the model and optimizer: freed before training goes on
+        gc.collect()
         if sha != sidecar["model_state_sha256"]:
             raise IntegrityError(f"T: {arm}: the resumed model state hashes to {str(sha)[:12]}, its sidecar records "
                                  f"{sidecar['model_state_sha256'][:12]}")
-        start_update = int(payload["update"])
-        history = list(payload["device_history"])
         if history and history[-1].get("signature") != state.signature:
             _flag(state, "CROSS_DEVICE", f"{arm} resumes at update {start_update} on {state.slug}, it trained on "
                                          f"{history[-1].get('device')} before: recorded, never blocking")
         state.say(f"T: {arm} resumes after update {start_update}")
     else:
-        sha = p.start_arm(arm)
+        sha = _call_gpu(state, "T", p.start_arm, arm)
         if sha != ensure_weights(state)["arms"][arm]["init_sha256"]:
             raise IntegrityError(f"T: {arm}: the initial model state differs from the locked init SHA-256")
         start_update, history = 0, []
@@ -1211,8 +1221,8 @@ def train_one(state, arm):
             segment["start"], segment["records"] = update, []
 
     _call_gpu(state, "T", p.train, arm, start_update, updates, checkpoint)
-    files, side, weights, model_sha, _ = _save_checkpoint(state, arm, updates, history, segment["records"],
-                                                          segment["start"], "final")
+    files, side, weights, model_sha, _ = _call_gpu(state, "T", _save_checkpoint, state, arm, updates, history,
+                                                   segment["records"], segment["start"], "final")
     structural = plain(p.structural_check(arm))
     cross = (float(structural["image_output_from_label_rows"]), float(structural["label_output_from_image_rows"]))
     mode = state.cfg["arms"][arm]["jca_mode"]
@@ -1247,8 +1257,10 @@ def ensure_final(state, arm):
     ensure_weights(state)
     ensure_cache(state)
     key = f"T/{arm}/final"
-    payload, sidecar = _load_checkpoint(state, key, arm, "final")
-    sha = state.pipeline.load_final(arm, payload)
+    payload, sidecar = _call_gpu(state, "S", _load_checkpoint, state, key, arm, "final")
+    sha = _call_gpu(state, "S", state.pipeline.load_final, arm, payload)
+    del payload
+    gc.collect()
     if sha != sidecar["model_state_sha256"]:
         raise IntegrityError(f"S: {arm}: the final weights load to {str(sha)[:12]}, recorded "
                              f"{sidecar['model_state_sha256'][:12]}")

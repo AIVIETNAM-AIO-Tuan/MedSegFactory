@@ -63,19 +63,6 @@ def _cpu_state(state, *, copy=True):
     return OrderedDict((k, v.detach().to("cpu", copy=copy)) for k, v in state.items())
 
 
-def _optimizer_to_cpu(state):
-    def move(value):
-        if torch.is_tensor(value):
-            return value.detach().to("cpu", copy=True)
-        if isinstance(value, dict):
-            return {k: move(v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [move(v) for v in value]
-        return value
-
-    return move(state)
-
-
 def _source_lock(record):
     """A source record without the session-local paths (the weights lock must be the same every session)."""
     return {k: v for k, v in record.items() if k not in VOLATILE_SOURCE_KEYS and k != "revision_at_download"}
@@ -235,6 +222,8 @@ class Pipeline:
         return {"pre": np.asarray(locked.pre_case.pre_image, np.float32),
                 "post": np.asarray(targets.post_image, np.float32), "label": np.asarray(targets.target_ids, np.uint8),
                 "valid": np.asarray(targets.valid, bool), "A": np.asarray(locked.pre_case.pre_foreground, bool),
+                "unknown": np.asarray(locked.pre_case.pre_foreground, bool) & ~np.asarray(targets.valid, bool),
+                "affine": np.asarray(locked.pre_case.frame_affine, float),
                 "F": np.asarray(geo.arrays["F"], bool), "alpha": np.asarray(geo.arrays["alpha"], np.float32),
                 "W": np.asarray(targets.w, bool) if w_ok else None, "K0": np.asarray(geo.arrays["K0"], bool),
                 "K1s": np.asarray(geo.arrays["K1s"], bool), "K_obs": np.asarray(targets.k_obs, bool),
@@ -244,8 +233,11 @@ class Pipeline:
     # ----------------------------------------------------------------------------------------- weights ----
     def _fetch(self):
         if self._sources is None:
-            self._sources = WT.fetch_sources(self.cache_dir)
-            self._sources["clip"] = self._fetch_clip()
+            sources = WT.fetch_sources(self.cache_dir)
+            sources["clip"] = self._fetch_clip()
+            if any(rec.get("transient") for rec in sources.values()):
+                return sources  # not kept: the next call downloads again
+            self._sources = sources
         return self._sources
 
     def _fetch_clip(self):
@@ -256,17 +248,16 @@ class Pipeline:
             licence, _ = WT._licence(WT.SD_REPO, WT.SD_REVISION)
             files, paths = {}, {}
             for name in CLIP_FILES:
-                p = hf_hub_download(WT.SD_REPO, name, revision=WT.SD_REVISION, token=False,
-                                    cache_dir=self.cache_dir / "hub")
+                p = WT.with_retry(lambda name=name: hf_hub_download(WT.SD_REPO, name, revision=WT.SD_REVISION,
+                                                                    token=False, cache_dir=self.cache_dir / "hub"))
                 files[name], paths[name] = WT.file_sha256(p), str(p)
             rec = WT.source_record(role="clip_text_sd15", repo=WT.SD_REPO, revision=WT.SD_REVISION, files=files,
                                    licence=licence, status="frozen SD 1.5 CLIP text encoder and tokenizer")
             rec["paths"] = paths
             if rec["blocked"]:
                 rec["reason"] = "missing licence or source"
-        except Exception as error:  # noqa: BLE001 - a failed source blocks the weight path and is recorded
-            rec = {"role": "clip_text_sd15", "repo": WT.SD_REPO, "revision": WT.SD_REVISION,
-                   "blocked": WT.BLOCKED_WEIGHTS, "reason": f"{type(error).__name__}: {error}"}
+        except Exception as error:  # noqa: BLE001 - recorded; a transient one stops the session in the runner
+            rec = WT.failed_source("clip_text_sd15", WT.SD_REPO, WT.SD_REVISION, error)
         return rec
 
     def _counts(self):
@@ -316,6 +307,9 @@ class Pipeline:
         if self._weights is not None:
             return self._weights
         src = self._fetch()
+        transient = sorted(name for name, rec in src.items() if rec.get("transient"))
+        if transient:  # a later session may succeed: nothing is built, kept or locked
+            return {"transient_sources": {name: src[name].get("reason") for name in transient}}
         arms_cfg = self.cfg["arms"]
         arms = list(self.cfg["arms_to_train"])
         measurements = {}
@@ -712,10 +706,12 @@ class Pipeline:
         self._check_arm(arm)
         return WT.state_sha256(self._model.state_dict())
 
-    def snapshot(self, arm):
+    def snapshot(self, arm, *, optimizer=True):
+        """The live model (and, for a resume checkpoint, optimizer) state: references, not copies. The runner saves
+        it at once (torch.save moves one storage at a time to the CPU), so no full CPU copy (~24 GB) is made."""
         self._check_arm(arm)
-        return {"model": _cpu_state(self._model.state_dict()),
-                "optimizer": None if self._optimizer is None else _optimizer_to_cpu(self._optimizer.state_dict())}
+        return {"model": OrderedDict((k, v.detach()) for k, v in self._model.state_dict().items()),
+                "optimizer": self._optimizer.state_dict() if optimizer and self._optimizer is not None else None}
 
     def structural_check(self, arm):
         self._check_arm(arm)

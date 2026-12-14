@@ -15,6 +15,9 @@ Run from the repository root, for example ``python scripts/run_msf3d.py --check`
 - ``--rescore RUN_FOLDER [--pipeline MODULE:FUNCTION] [--data-root DIR]``: recompute the codec decisions and the
   evaluation tables of a downloaded run folder from its saved outputs and compare them byte for byte with the stored
   files (writes nothing; exit 1 on a difference).
+- ``--export RUN_FOLDER --output DIR [--data-root DIR] [--no-montage]``: every committed sample of a downloaded run
+  folder (hashes checked) as RAW image / ids NIfTI with the frame affine, a sidecar and a three-plane montage
+  (``msf3d.export``). The run folder is only read; the output folder holds private derivatives: keep it outside Git.
 
 The pipeline factory (default ``rhuh_synthesis.msf3d.pipeline:build_pipeline``) is called as
 ``factory(cfg, repo_root=..., data_root=..., say=print)`` and must return an object with ``run.PIPELINE_METHODS``.
@@ -63,6 +66,7 @@ def main(argv=None):
     mode.add_argument("--preflight", action="store_true", help="read-only CPU data preflight (no weights)")
     mode.add_argument("--phase", choices=R.PHASES, help="run phases G..PHASE in local mode")
     mode.add_argument("--rescore", metavar="RUN_FOLDER", help="read-only recompute of a downloaded run folder")
+    mode.add_argument("--export", metavar="RUN_FOLDER", help="NIfTI, sidecars and montages of committed samples")
     parser.add_argument("--config", default=str(CONFIG))
     parser.add_argument("--no-counts", action="store_true", help="--check without the meta-device parameter counts")
     parser.add_argument("--data-root", help="the accepted TRAIN exports (synthesis/EXP-2026-001)")
@@ -70,6 +74,7 @@ def main(argv=None):
     parser.add_argument("--bundle", help="the pinned soft-cavity bundle (preflight)")
     parser.add_argument("--exp022-summary", help="EXP-2026-022's summary for the comparison (preflight)")
     parser.add_argument("--no-codecs", action="store_true", help="preflight without the format round trips")
+    parser.add_argument("--no-montage", action="store_true", help="--export without the montages")
     parser.add_argument("--resume", action="store_true", help="continue the run folder under --output")
     parser.add_argument("--pipeline", default=DEFAULT_PIPELINE, help="MODULE:FUNCTION building the pipeline")
     parser.add_argument("--approve-budget", action="store_true", help="the researcher's budget approval")
@@ -105,6 +110,16 @@ def main(argv=None):
         result = R.rescore(Path(args.rescore), cfg=cfg, pipeline=pipeline)
         _print(result)
         return 0 if result["equal"] else 1
+    if args.export:
+        if not args.output:
+            parser.error("--export needs --output (a local folder outside Git and outside the run folder)")
+        from rhuh_synthesis.msf3d import export
+
+        pipeline = _pipeline(args.pipeline, cfg, args.data_root)
+        summary = export.export_run(Path(args.export), cfg=cfg, pipeline=pipeline, out_dir=Path(args.output),
+                                    montages=not args.no_montage)
+        _print({k: summary[k] for k in ("exported", "skipped", "items_sha256")})
+        return 0
     result = R.check(REPO, args.config, counts=not args.no_counts)
     _print(result)
     return 0 if result["ok"] else 1

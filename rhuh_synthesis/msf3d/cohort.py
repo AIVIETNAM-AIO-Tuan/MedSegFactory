@@ -17,13 +17,15 @@ support is BLOCKED (MISSING_POST_SUPPORT_IN_DOMAIN); a case without W is BLOCKED
 cavity". Blocked pairs are counted, never substituted. ``load_pilot_data`` opens every TRAIN export, so the P1/N1 step
 runs only once all roster locks exist.
 
-Missing-support policy (``MISSING_SUPPORT_POLICIES``; the card's rule is ``"block"``, the default everywhere). The card
-asks for an approved cohort change before training on a pair with A voxels outside the POST support. The alternative
-``"pre_outside_F"`` is prepared for that decision and is used only when the config names it: when every unsupported A
-voxel lies outside F (so outside the alpha core, K0, U(K0), ID2, ID3 and W), the POST target there takes the same
-patient's PRE image and label 0 (the preservation assumption outside F), the voxels stay out of ``valid`` (never
-scored), and the record counts them (``filled_from_pre``, flag FILLED_FROM_PRE). A pair with any unsupported voxel in F
-stays BLOCKED under every policy.
+Missing-support policy (``MISSING_SUPPORT_POLICIES``, ``_fill_missing``). The card's rule is ``"block"``: a pair
+with A voxels outside the POST support (M = A ∩ ¬support) is BLOCKED. ``"pre_outside_F"`` (researcher, 14/12/2026,
+for the TRAIN pilot): the overlaps of M with F, K0, U(K0), the alpha core, any non-background export label and W are
+measured on the export's arrays BEFORE anything is written; when all are empty, only the POST image target copy takes
+the same patient's PRE values on M (the label already is 0 there and is never rewritten); otherwise the pair is BLOCKED
+(MISSING_POST_SUPPORT_CONFLICT) with the overlaps reported. M stays unknown for evaluation (``valid`` = A ∩ support
+is unchanged; ``metrics`` excludes M from the scored false-positive counts). The diffusion loss still covers the whole
+latent: M is not removed from training. The record keeps the count, the M and fill-value hashes, the overlaps before
+the fill and the FILLED_FROM_PRE flag; the cohort lock hashes them.
 
 Choices where the card is not explicit (recorded):
 - "label loss in the core" = expert ID2 / ID3 and W voxels inside the alpha = 1 core (and inside K0 = H) that are not
@@ -269,6 +271,29 @@ def check_missing_support_policy(policy):
     return policy
 
 
+def _fill_missing(missing, label, w, geo, policy):
+    """The decision on M = A ∩ ¬POST support, measured on the export's label and W BEFORE anything is written.
+    ``pre_outside_F`` fills only when M touches none of F, K0, U(K0), the alpha core, a non-background label or W
+    (a W that is not available counts as touching: it cannot be checked); otherwise the pair is BLOCKED with the
+    overlaps reported and no label is erased. ``block`` blocks every pair with a non-empty M. M stays unknown for
+    evaluation (``valid`` = A ∩ POST support is unchanged); training still sees the whole latent (no loss mask)."""
+    overlap = {"F": missing & geo["F"], "K0": missing & geo["K0"], "U_K0": missing & geo["U_K0"],
+               "alpha_core": missing & (geo["alpha"] >= 1.0), "label_nonzero": missing & (label != 0),
+               "W": None if w is None else missing & w}
+    before = {name: None if m is None else _count(m) for name, m in overlap.items()}
+    out = {"policy": policy, "missing_voxels": _count(missing),
+           "missing_sha256": hashlib.sha256(np.packbits(missing, axis=None).tobytes()).hexdigest(),
+           "overlap_before_fill": before, "conflicts": [], "filled": 0, "filled_values_sha256": None}
+    if not missing.any():
+        return {**out, "status": "NONE", "reason": None}
+    if policy != "pre_outside_F":
+        return {**out, "status": "BLOCKED", "reason": "MISSING_POST_SUPPORT_IN_DOMAIN"}
+    conflicts = sorted(name for name, n in before.items() if n is None or n > 0)
+    if conflicts:
+        return {**out, "status": "BLOCKED", "reason": "MISSING_POST_SUPPORT_CONFLICT", "conflicts": conflicts}
+    return {**out, "status": "FILLED", "reason": None, "filled": _count(missing)}
+
+
 def post_case(root, roster, locked, soft, *, missing_support="block"):
     """The TRAIN targets of one LockedCase, opened only after its lock verifies (module docstring;
     ``missing_support`` is one of ``MISSING_SUPPORT_POLICIES``)."""
@@ -294,25 +319,24 @@ def post_case(root, roster, locked, soft, *, missing_support="block"):
     covered = locked.geometry.frame.covered_source()
     valid = a & support
     missing = a & ~support
-    reasons, flags, filled = [], [], 0
-    if missing.any():
-        if missing_support == "pre_outside_F" and not (missing & f).any():
-            pre_image = np.asarray(locked.pre_case.pre_image, np.float32)
-            post = post.copy()
-            post[missing] = pre_image[missing]
-            label = label.copy()
-            label[missing] = 0
-            filled = _count(missing)
-            flags.append("FILLED_FROM_PRE")
-        else:
-            reasons.append("MISSING_POST_SUPPORT_IN_DOMAIN")
+    reasons, flags = [], []
     if soft is None:
         w, w_record = None, {"status": "NA", "reason": "the soft-cavity bundle is not available"}
     else:
         w, w_record = soft.w(locked.source["npz_sha256"], label.shape)
     if w is None:
         reasons.append("W_NA")
-    id2, id3 = label == 2, label == 3
+    id2, id3 = label == 2, label == 3  # the export's label, never rewritten here
+    fill = _fill_missing(missing, label, w, geo, missing_support)
+    if fill["status"] == "FILLED":
+        pre_image = np.asarray(locked.pre_case.pre_image, np.float32)
+        post = post.copy()  # only the image target copy changes; the label already is 0 on M (checked)
+        post[missing] = pre_image[missing]
+        fill["filled_values_sha256"] = hashlib.sha256(np.ascontiguousarray(pre_image[missing]).tobytes()).hexdigest()
+        flags.append("FILLED_FROM_PRE")
+    elif fill["status"] != "NONE":
+        reasons.append(fill["reason"])
+    filled = fill["filled"]
     target = label.copy()
     if w is not None:
         target[w & (label == 0) & valid] = 1
@@ -335,7 +359,7 @@ def post_case(root, roster, locked, soft, *, missing_support="block"):
         "reasons": reasons, "flags": flags, "export_npz_sha256": source["source_sha256"],
         "h_obs": int(id3.any()), "positive": bool(id3.any()), "level": locked.geometry.level,
         "A_voxels": _count(a), "A_without_post_support": _count(missing), "valid_voxels": _count(valid),
-        "missing_support_policy": missing_support, "filled_from_pre": filled,
+        "missing_support_policy": missing_support, "filled_from_pre": filled, "missing_fill": fill,
         "ID2": {"voxels": _count(id2), "in_F": _count(id2 & f), "outside_A": _count(id2 & ~a),
                 "outside_valid": _count(id2 & ~valid), "outside_model_grid": _count(id2 & ~covered)},
         "ID3": {"voxels": _count(id3), "in_F": _count(id3 & f), "outside_F": _count(id3 & ~f),
@@ -548,6 +572,10 @@ def cohort_lock(pre, post):
             "missing_support_policy": policies[0],
             "filled_from_pre": {a: records[a].get("filled_from_pre", 0) for a in aliases
                                 if records[a].get("filled_from_pre", 0)},
+            "missing_fill": {a: {k: records[a]["missing_fill"][k] for k in ("status", "missing_voxels",
+                                                                           "missing_sha256", "filled_values_sha256",
+                                                                           "conflicts")}
+                             for a in aliases if records[a].get("missing_fill", {}).get("missing_voxels")},
             "geometry_version": GEOMETRY_VERSION, "codec_sha256": CODEC.CODEC_SHA256}
     text = _no_patient_ids(json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False))
     return {**body, "lock_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}

@@ -18,8 +18,8 @@
     "expected": {"train_cases": 24, "positive_cases": 7, "negative_cases": 17, "pieces": 14},
     "pilot_reference": "configs/experiments/EXP-2026-020.json#parent.pilot.reference_array_sha256",
     "roles_allowed": ["train"],
-    "missing_support_policy": "block",
-    "missing_support_policy_note": "card §2.2: a pair whose PRE A is not fully covered by POST support is BLOCKED and the cohort change needs the researcher's approval. 'pre_outside_F' (fill those voxels with the same patient's PRE image and label 0 only when none lies in F; never scored) is prepared, not approved."
+    "missing_support_policy": "pre_outside_F",
+    "missing_support_policy_note": "card §2.2 / §9.2: 'pre_outside_F' approved by the researcher on 2026-12-14 (option C). Voxels of PRE A not covered by POST support (M) take the same patient's PRE image in a copy of the POST image target only when M overlaps none of F, K0, U(K0), the alpha core, any non-zero export label or W; any overlap BLOCKS the pair (MISSING_POST_SUPPORT_CONFLICT). The label is never rewritten. M stays unknown in every evaluation (counted apart as in_unknown, never scored); the training loss is unchanged and still covers M. 'block' keeps the earlier rule."
   },
   "geometry": {"spacing_mm": 1.0, "margin_mm": 8, "min_side": 192, "multiple": 64, "latent_factor": 8,
                "odd_extra": "high_index_side", "f_rule": "EXP-2026-022 B1 (PRE only)",

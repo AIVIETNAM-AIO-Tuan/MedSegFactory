@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -217,10 +218,46 @@ def source_record(*, role, repo, revision, files, licence, config=None, status):
     return record
 
 
+PERMANENT_SOURCE_ERRORS = ("RepositoryNotFoundError", "RevisionNotFoundError", "EntryNotFoundError",
+                           "GatedRepoError", "DisabledRepoError")
+RETRY_WAITS_S = (5.0, 20.0)  # three attempts in all, spaced out (slow calls to the Hub)
+
+
+def is_transient(error):
+    """A source error a later session may not meet again: network, timeout or HTTP 429 / 5xx. A missing repository,
+    revision or file, a gated or disabled repository and any other HTTP status are permanent (BLOCKED_WEIGHTS)."""
+    if type(error).__name__ in PERMANENT_SOURCE_ERRORS:
+        return False
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    if status is not None:
+        return int(status) == 429 or int(status) >= 500
+    return isinstance(error, (OSError, ConnectionError, TimeoutError))  # requests' errors are OSError
+
+
+def with_retry(function, *, waits=RETRY_WAITS_S, sleep=time.sleep):
+    """``function()`` with up to ``len(waits)`` retries of a transient error (``is_transient``), waiting between
+    attempts; a permanent error or the last transient one is raised."""
+    for attempt in range(len(waits) + 1):
+        try:
+            return function()
+        except Exception as error:
+            if attempt == len(waits) or not is_transient(error):
+                raise
+            sleep(waits[attempt])
+    raise AssertionError("unreachable")
+
+
+def failed_source(role, repo, revision, error):
+    """The record of a source that could not be read: BLOCKED_WEIGHTS, and ``transient`` when a later session may
+    succeed (the runner then stops the session before the weights lock instead of blocking the arms)."""
+    return {"role": role, "repo": repo, "revision": revision, "blocked": BLOCKED_WEIGHTS,
+            "reason": f"{type(error).__name__}: {error}", "transient": is_transient(error)}
+
+
 def _licence(repo, revision=None):
     from huggingface_hub import model_info
 
-    info = model_info(repo, revision=revision, token=False)
+    info = with_retry(lambda: model_info(repo, revision=revision, token=False))
     card = getattr(info, "card_data", None) or getattr(info, "cardData", None)
     licence = None
     if card is not None:
@@ -264,7 +301,8 @@ def fetch_sources(cache_dir):
     out = {}
     try:
         msf_licence, msf_revision = _licence(MSF_REPO)
-        path = hf_hub_download(MSF_REPO, MSF_FILE, revision=msf_revision, token=False, cache_dir=cache / "hub")
+        path = with_retry(lambda: hf_hub_download(MSF_REPO, MSF_FILE, revision=msf_revision, token=False,
+                                                  cache_dir=cache / "hub"))
         digest = file_sha256(path)
         rec = source_record(role="unet_2d_author", repo=MSF_REPO, revision=msf_revision, files={MSF_FILE: digest},
                             licence=msf_licence, status=UNET_STATUS)
@@ -274,15 +312,15 @@ def fetch_sources(cache_dir):
             rec["reason"] = f"SHA-256 {digest} != pinned {MSF_SHA256}"
         elif rec["blocked"]:
             rec["reason"] = "missing licence or source"
-    except Exception as error:  # noqa: BLE001 - any failure blocks this weight path and is recorded
-        rec = {"role": "unet_2d_author", "repo": MSF_REPO, "blocked": BLOCKED_WEIGHTS,
-               "reason": f"{type(error).__name__}: {error}"}
+    except Exception as error:  # noqa: BLE001 - recorded; a transient one stops the session in the runner
+        rec = failed_source("unet_2d_author", MSF_REPO, None, error)
     out["unet"] = rec
     try:
         sd_licence, _ = _licence(SD_REPO, SD_REVISION)
         files, paths = {}, {}
         for name in (*SD_VAE_FILES, SD_UNET_CONFIG):
-            p = hf_hub_download(SD_REPO, name, revision=SD_REVISION, token=False, cache_dir=cache / "hub")
+            p = with_retry(lambda name=name: hf_hub_download(SD_REPO, name, revision=SD_REVISION, token=False,
+                                                             cache_dir=cache / "hub"))
             files[name], paths[name] = file_sha256(p), str(p)
         config = json.loads(Path(paths["vae/config.json"]).read_text(encoding="utf-8"))
         scale, scale_source = vae_scaling(config)
@@ -292,8 +330,7 @@ def fetch_sources(cache_dir):
                     "vae_dir": str(Path(paths["vae/config.json"]).parent)})
         if rec["blocked"]:
             rec["reason"] = "missing licence or source"
-    except Exception as error:  # noqa: BLE001
-        rec = {"role": "vae_2d_sd15", "repo": SD_REPO, "revision": SD_REVISION, "blocked": BLOCKED_WEIGHTS,
-               "reason": f"{type(error).__name__}: {error}"}
+    except Exception as error:  # noqa: BLE001 - recorded; a transient one stops the session in the runner
+        rec = failed_source("vae_2d_sd15", SD_REPO, SD_REVISION, error)
     out["vae"] = rec
     return out

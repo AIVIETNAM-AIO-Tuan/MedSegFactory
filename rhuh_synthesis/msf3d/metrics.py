@@ -86,6 +86,22 @@ def _same_shape(*arrays):
         raise ValueError(f"arrays disagree in shape: {sorted(shapes)}")
 
 
+def unknown_of(ref, like):
+    """M = A ∩ ¬POST support of a reference (``ref["unknown"]``, cohort's missing-support set): never scored. A
+    reference without the key has no unknown voxels (every generated ID 3 then counts, the conservative reading)."""
+    value = ref.get("unknown")
+    return np.zeros(np.shape(like), bool) if value is None else np.asarray(value, bool)
+
+
+def id3_counts(ids, label, unknown):
+    """Generated ID 3 that is not reference ID 3: ``raw`` on the whole grid, ``in_unknown`` on M, ``scored`` = raw
+    minus M (outside the brain and the referenced background still count)."""
+    gen = np.asarray(ids) == RET_ID
+    off = gen & (np.asarray(label) != RET_ID)
+    unknown = np.asarray(unknown, bool)
+    return {"raw": int(off.sum()), "in_unknown": int((off & unknown).sum()), "scored": int((off & ~unknown).sum())}
+
+
 def _mean(values, region):
     region = np.asarray(region, bool)
     return float(np.asarray(values, np.float64)[region].mean()) if region.any() else None
@@ -287,15 +303,20 @@ def codec_case_reading(*, alias, ref, ids, image, rule, clip_fraction=None, mome
     for k, name in ((CAVITY_ID, "id1_dice"), (OEDEMA_ID, "id2_dice")):
         present = bool(((label == k) & valid).any())
         row[name] = KM.dice((ids == k) & valid, (label == k) & valid) if present else None
-    row["false_id3_whole_volume"] = int(((ids == RET_ID) & (label != RET_ID)).sum())
+    unknown = unknown_of(ref, label)
+    scored = (ids == RET_ID) & ~unknown  # M never joins or splits a generated piece
+    row["false_id3"] = id3_counts(ids, label, unknown)
+    row["false_id3_whole_volume"] = row["false_id3"]["scored"]
     row["volumes_ml"] = {str(k): {"original": float((label == k).sum()) * voxel_ml(spacing),
-                                  "decoded": float((ids == k).sum()) * voxel_ml(spacing)} for k in (1, 2, 3)}
+                                  "decoded": float((ids == k).sum()) * voxel_ml(spacing),
+                                  "decoded_in_unknown": float(((ids == k) & unknown).sum()) * voxel_ml(spacing)}
+                         for k in (1, 2, 3)}
     masks, sizes = piece_masks(label)
-    matched, _, _ = KM.match_components(masks, ids == RET_ID)
+    matched, _, _ = KM.match_components(masks, scored)
     row["pieces"] = [{"piece": k + 1, "voxels": n, "matched": m["generated_component"] is not None,
                       "recall": m["recall"], "component_dice": m["component_dice"],
                       "generated_voxels": m["generated_voxels"]} for k, (n, m) in enumerate(zip(sizes, matched))]
-    row["piece_counts"] = {"original": len(masks), **merges_splits(masks, ids == RET_ID)}
+    row["piece_counts"] = {"original": len(masks), **merges_splits(masks, scored)}
     row["image"] = {"mae_valid": mae(image, post, valid), "mae_outside_F": mae(image, post, valid & ~edit),
                     "psnr_valid": psnr(image, post, valid), "z_profile": z_profile(image, post, valid),
                     "edge_blur": edge_blur(post, image, label, valid), "clip_fraction": _float(clip_fraction)}
@@ -304,18 +325,21 @@ def codec_case_reading(*, alias, ref, ids, image, rule, clip_fraction=None, mome
                      "decoded": cavity_reading_on(image, w, valid, label, level, spacing)}
     row["latents"] = None if moments is None else latent_summary(*moments)
     if landmarks is not None:
-        row["landmarks"] = landmark_reading(landmarks, label, ids, image, post, valid, spacing, rule)
+        row["landmarks"] = landmark_reading(landmarks, label, ids, image, post, valid, spacing, rule,
+                                            unknown=unknown)
     return row
 
 
-def landmark_reading(landmarks, label, ids, image, post, valid, spacing, rule):
-    """The two P1 pieces in a codec round trip: one-to-one matching among all whole-volume pieces, recall and Dice,
-    and D (reference ID0 shell 1-3 mm inside valid) of the decoded image against the original's."""
+def landmark_reading(landmarks, label, ids, image, post, valid, spacing, rule, *, unknown=None):
+    """The two P1 pieces in a codec round trip: one-to-one matching among all whole-volume pieces (generated ID 3 on
+    the unknown set M excluded), recall and Dice, and D (reference ID0 shell 1-3 mm inside valid) of the decoded image
+    against the original's."""
     record, found = landmarks
     if record.get("status") != "IDENTIFIED":
         return {"status": "NOT_IDENTIFIED", "reason": record.get("reason"), "pieces": {}}
     masks, _ = piece_masks(label)
-    rows, _, _ = KM.match_components(masks, np.asarray(ids) == RET_ID)
+    unknown = np.zeros(np.shape(label), bool) if unknown is None else np.asarray(unknown, bool)
+    rows, _, _ = KM.match_components(masks, (np.asarray(ids) == RET_ID) & ~unknown)
     background = valid & (np.asarray(label) == 0)
     low, high = rule["contrast_ratio"]
     out = {}
@@ -420,10 +444,11 @@ def km_rule(cfg_capacity):
             "dark_f": c["dark_f"]}
 
 
-def preservation(raw, pre, ids, a_mask, edit, alpha, rule):
-    """Card §8.3 "Bảo toàn": MAE(RAW, PRE) on A outside F (<= ``preservation_mae_max``), p95, max, the share of voxels
-    changed by more than ``changed_threshold``, generated ID 3 outside F; EDIT = alpha RAW + (1 - alpha) PRE must equal
-    PRE outside F voxel for voxel."""
+def preservation(raw, pre, ids, a_mask, edit, alpha, rule, *, valid=None, unknown=None):
+    """Card §8.3 "Bảo toàn": MAE(RAW, PRE) on A outside F (<= ``preservation_mae_max``; the gate region is unchanged),
+    p95, max, the share of voxels changed by more than ``changed_threshold``, generated ID 3 outside F; EDIT = alpha
+    RAW + (1 - alpha) PRE must equal PRE outside F voxel for voxel. Descriptive split of the MAE: valid outside F and
+    the unknown set M (where a filled TRAIN target holds PRE)."""
     raw, pre = np.asarray(raw, np.float32), np.asarray(pre, np.float32)
     region = np.asarray(a_mask, bool) & ~np.asarray(edit, bool)
     alpha = np.asarray(alpha, np.float32)
@@ -436,6 +461,15 @@ def preservation(raw, pre, ids, a_mask, edit, alpha, rule):
     else:
         out.update(mae=None, p95=None, max=None, share_changed=None)
     out["id3_outside_F"] = int(((np.asarray(ids) == RET_ID) & ~np.asarray(edit, bool)).sum())
+    parts = {"A_outside_F": out["mae"]}
+    if valid is not None:
+        parts["valid_outside_F"] = mae(raw, pre, np.asarray(valid, bool) & ~np.asarray(edit, bool))
+    if unknown is not None:
+        unknown = np.asarray(unknown, bool)
+        parts["unknown"] = mae(raw, pre, unknown)
+        out["unknown_voxels"] = int(unknown.sum())
+        out["id3_in_unknown"] = int(((np.asarray(ids) == RET_ID) & unknown).sum())
+    out["mae_parts"] = parts
     edit_image = alpha * raw + (np.float32(1.0) - alpha) * pre
     outside = ~np.asarray(edit, bool)
     out["edit_equals_pre_outside_F"] = bool(np.array_equal(edit_image[outside], pre[outside]))
@@ -509,21 +543,24 @@ def volume_labels(ids, ref):
     label, valid, spacing = np.asarray(ref["label"]), np.asarray(ref["valid"], bool), ref["spacing"]
     ids = np.asarray(ids)
     ml = voxel_ml(spacing)
+    unknown = unknown_of(ref, label)
+    scored = (ids == RET_ID) & ~unknown  # M never joins or splits a generated piece
     out = {"dice": {str(k): KM.dice((ids == k) & valid, (label == k) & valid) for k in (1, 2, 3)}}
     pred, truth = (ids == RET_ID) & valid, (label == RET_ID) & valid
     hit = int((pred & truth).sum())
     masks, sizes = piece_masks(label)
-    matched, _, count = KM.match_components(masks, ids == RET_ID)
+    matched, _, count = KM.match_components(masks, scored)
     out.update(id3_precision=hit / int(pred.sum()) if pred.any() else None,
                id3_recall=hit / int(truth.sum()) if truth.any() else None,
                id3_fp_voxels=int((pred & ~truth).sum()), id3_fp_ml=float((pred & ~truth).sum()) * ml,
                id3_ml={"generated": float(pred.sum()) * ml, "reference": float(truth.sum()) * ml},
                id3_volume_error_ml=float(pred.sum() - truth.sum()) * ml,
-               id3_voxels_whole_volume=int((ids == RET_ID).sum()),
+               id3_voxels_whole_volume=int(scored.sum()), id3_voxels_raw=int((ids == RET_ID).sum()),
+               id3_voxels_in_unknown=int(((ids == RET_ID) & unknown).sum()), false_id3=id3_counts(ids, label, unknown),
                pieces=[{"piece": k + 1, "voxels": n, **{key: m[key] for key in ("recall", "component_dice",
                                                                                  "generated_voxels")}}
                        for k, (n, m) in enumerate(zip(sizes, matched))],
-               generated_components=int(count), **{k: v for k, v in merges_splits(masks, ids == RET_ID).items()
+               generated_components=int(count), **{k: v for k, v in merges_splits(masks, scored).items()
                                                     if k != "generated_components"})
     return out
 
@@ -551,7 +588,12 @@ def capacity_row(*, arm, alias, seeds, image, ids, ref, rule, out_of_range_fract
         if not row["roi"]["landmarks_identified"]:
             missing.append("landmark pieces not identified in the ROI")
     else:
-        row["roi"] = {"negative": KM.negative_reading(cut(ids, roi), cut(ref["valid"], roi), spacing, km_rule(rule))}
+        unknown = unknown_of(ref, ids)
+        scored_ids = np.where(unknown, 0, ids).astype(ids.dtype)  # M is not scored; raw counts are kept below
+        row["roi"] = {"negative": KM.negative_reading(cut(scored_ids, roi), cut(ref["valid"], roi), spacing,
+                                                      km_rule(rule)),
+                      "id3_voxels_raw": int((cut(ids, roi) == RET_ID).sum()),
+                      "id3_voxels_in_unknown": int(((cut(ids, roi) == RET_ID) & cut(unknown, roi)).sum())}
         fit_parts["roi"] = bool(row["roi"]["negative"]["pass"])
     row["volume"] = volume_labels(ids, ref)
     if positive:
@@ -572,7 +614,8 @@ def capacity_row(*, arm, alias, seeds, image, ids, ref, rule, out_of_range_fract
     if fit_parts["cavity"] is None:
         missing.append(f"cavity reference: {row['cavity_roi'].get('reason')}")
     row["cavity_volume"] = cavity_reading_on(image, w, ref["valid"], ref["label"], level, spacing)
-    row["preservation"] = preservation(image, ref["pre"], ids, ref["A"], ref["F"], ref["alpha"], rule)
+    row["preservation"] = preservation(image, ref["pre"], ids, ref["A"], ref["F"], ref["alpha"], rule,
+                                       valid=ref["valid"], unknown=unknown_of(ref, ids))
     if row["preservation"]["pass"] is None:
         missing.append("preservation region (A outside F) is empty")
     edit, valid = np.asarray(ref["F"], bool), np.asarray(ref["valid"], bool)
