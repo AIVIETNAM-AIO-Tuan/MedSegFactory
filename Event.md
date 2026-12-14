@@ -2484,3 +2484,9 @@ after run r1.
 ## 2026-12-14 — EXP029 missing-support policy C approved
 
 - Researcher decision: EXP029 uses `pre_outside_F`. Voxels of the PRE domain without POST support take the same patient's PRE image in the POST image target only when they touch none of F, K0, U(K0), the alpha core, any non-zero label or W; otherwise the pair is blocked. Labels are never rewritten. These voxels stay unknown in every evaluation and are counted apart; the training loss is unchanged and still covers them. Architecture, thresholds and the CROSS_DEVICE warn-only policy are unchanged.
+
+## 2026-12-15 — EXP030 implementation choices
+
+- Implemented EXP030 as written (card §8); thresholds, the parent V code and the decision table are unchanged. Implementation choices: the profile repeats on another GPU type; no resume checkpoint after the last epoch (the final weights are the only scored checkpoint); every VAE's V uses the EXP029 named posterior streams, so paired differences share the same noise; B3D is compared with the pinned r1 decision rows within 1e-4·max(1,|b|) as a warning only; the B3D baseline on 24 cases is at μ only.
+- Added `publish_all` and `orchestrate(states_out=...)` so the notebook's last cell can resend what Drive refused without a second launch, also after a hard stop.
+- Open proposals, not approved: report tables by timing stratum and by piece size; the B3D state hash against r1's `W/vae.json` on Drive.
