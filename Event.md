@@ -2464,3 +2464,14 @@ after run r1.
 - The 5.3 noise is drawn once, checked against CAPACITY's, saved and never redrawn, so a rescore on another machine
   reads the same tensors.
 - Codex's markers were folded into dated prose in both cards; the cards stay uncommitted (Codex's files).
+
+## 2026-12-14 - EXP-2026-025 r2 implementation choices
+
+- The early drift check is an unplanned check unit per session (outside the 107 keys); on failure the BLOCKED
+  decision is the run's decision, so the r2 tag is used up, also for a technical cause (a missing 020 scores copy).
+- An early-stopped CAPACITY has no R1, J2, SSS, SSJ or JJJ checkpoint: the cross-check gate is DATA_NOT_INTACT and
+  stops even as a diagnostic package.
+- The 1 mm border of the localisation is r1's (valid voxels within 1 mm of the reference ID 3); the r2 config text was
+  corrected to say so. Pieces 41 and 3 are found by exact voxel count among complete components, else NA.
+- The notebook prints GPU, torch and CUDA beside the reference (RTX PRO 6000 Blackwell; torch 2.14.1+cu130 and CUDA
+  13.0 from the downloaded EXP-2026-021 r1/r2 records) and only warns; the rules are unchanged.

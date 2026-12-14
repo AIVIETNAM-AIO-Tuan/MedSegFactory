@@ -2164,3 +2164,21 @@ Every decision the run needs is taken: decision 9 (HD-GLIO-AUTO reading) was con
 - Tests: clean checkout of 9941781 (CPU, local only): 804/804 passed (021 400 incl. r3 236, 025 187, 020 48, Drive 30, joint-pixel 45, 022 54, 023 40); ruff clean; --check and --preflight ok for r1, r2, r3 and 025 (5.3 package 45 keys, 40 runs); real r1 and r2 rescored read only: 0 differences, digests identical, no file changed in either run folder; 8/8 reintroduced faults caught by the tests; test suite manifest test_suite_sha256_9941781.txt (56 files, SHA-256 24f5238db6fced80) in the review qc folder.
 - NOT RUN: GPU, Colab, real Drive, DEV, TEST; timing and VRAM of the attention block; EXP-2026-022 to 024 untouched.
   Next: push, copy both notebooks to the main tree, then each notebook on its own GPU (RTX PRO 6000 Blackwell).
+
+## 2026-12-14 - EXP-2026-025 r2 implemented (card section 9; not pushed, not run on a GPU)
+
+- Independent review before coding: card section 9.6 (proposals, not approved). Codex's two 14/12 notes folded into
+  dated prose in the card; section 9.7 records the implementation.
+- Code 6f7b212: k1_025_r2_model.py (the 020 trunk plus LocalJointAttention blocks after enc2, middle and dec1, S or
+  J per arm; 530,181 parameters = 492,213 + 7,264 + 28,864 + 1,840, counted on the integrated model); k1_025_r2.py and
+  configs/experiments/EXP-2026-025-r2.json (revision EXP-2026-025-r2, arms R0, J0, R1, J1, J2, SSS, SSJ, JJJ; 107 keys,
+  80 outputs, 88 scored rows; section 9.4 A2 rows and the Q14 pairing part); k1_021_run.py (adapters per experiment
+  and version; the early drift check after R0/J0: A0.5 against 020's scores, BLOCKED decision published with cause,
+  flips and key counts, re-run on resume and at the final scoring); k1_025_crosscheck.py (r2 package 55 keys / 50
+  runs, gate on the section 9.4 A2 rows, strict R1 10/10 and SSS 12/12 controls, never NOT_APPLICABLE, descriptive
+  localisation per region); scripts/run_k1_025.py --revision r1|r2 (default r1).
+- Notebook notebooks/RHUH_GBM_Colab_k1_025_r2.ipynb pinned to 6f7b212 (e096ba9); r1's notebook, config, tag
+  and checkpoints unchanged.
+- Tests (CPU, local only): clean checkout of e096ba9: 938/938 passed (021 400 incl. r3 236; 025 r1 187; 025 r2 134 = model 25, run 53, smoke 10, notebook and CLI 7, cross-check 39; 020 48; Drive 30; joint-pixel 45; 022 54; 023 40); ruff clean; --check and --preflight ok for 021 r1/r2/r3 and 025 r1/r2; the real 021 r1 and r2 folders rescored read only with the new code: equal, 0 differences, no file written.
+- NOT RUN: GPU, Colab, real Drive, DEV, TEST; time and VRAM of the three blocks; image quality. Next: the researcher
+  reviews, then the push to the fork branch and the run on RTX PRO 6000 Blackwell.
