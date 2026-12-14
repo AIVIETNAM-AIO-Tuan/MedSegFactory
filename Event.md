@@ -2475,3 +2475,8 @@ after run r1.
   corrected to say so. Pieces 41 and 3 are found by exact voxel count among complete components, else NA.
 - The notebook prints GPU, torch and CUDA beside the reference (RTX PRO 6000 Blackwell; torch 2.14.1+cu130 and CUDA
   13.0 from the downloaded EXP-2026-021 r1/r2 records) and only warns; the rules are unchanged.
+
+## 2026-12-14 — EXP029 device policy and missing POST support
+
+- Researcher decision: EXP029 runs on G4 or A100 and may switch between them during a run or on resume. GPU differences and GPU numerical drift only set CROSS_DEVICE with a warning and never block. Their evaluation is deferred. Data, checkpoint and anti-leakage integrity checks stay hard stops.
+- Open decision: the card blocks pairs whose PRE domain lacks POST support, which blocks 20/24 TRAIN pairs including P1. Proposed, not approved: fill missing voxels outside F from PRE with label 0, excluded from the valid set and flagged. The default stays the card's block rule.
