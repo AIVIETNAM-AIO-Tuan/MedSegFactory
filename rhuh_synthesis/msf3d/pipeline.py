@@ -378,6 +378,21 @@ class Pipeline:
         self._weights = record
         return record
 
+    def use_vae(self, vae, scaling):
+        """EXP-2026-030 (additive): the frozen 3D VAE the codec round trips (``image_round_trip``,
+        ``label_round_trip``, ``pre_round_trip``, ``_round_trip``) use from now on, instead of the one
+        ``load_weights`` builds; ``None`` clears it. Refuses anything but an ``AutoencoderKL3D`` in eval mode with no
+        parameter requiring a gradient. Returns ``self``."""
+        if vae is None:
+            self._vae, self._scaling = None, None
+            return self
+        if not isinstance(vae, AutoencoderKL3D):
+            raise TypeError(f"use_vae needs an AutoencoderKL3D, got {type(vae).__name__}")
+        if vae.training or any(p.requires_grad for p in vae.parameters()):
+            raise ValueError("use_vae needs a frozen VAE (eval mode, no parameter requiring a gradient)")
+        self._vae, self._scaling = vae, float(scaling)
+        return self
+
     def _need_vae(self):
         if self._vae is None:
             self.load_weights()
