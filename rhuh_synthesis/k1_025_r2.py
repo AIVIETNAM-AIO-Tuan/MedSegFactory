@@ -92,7 +92,7 @@ ROLES = {
     "shell_gradient_factor": {"J2": 1.0, "SSS": 1.0, "SSJ": 1.0, "JJJ": 1.0},
     "tags": ("EIGHT_ARMS_TWO_FAMILIES_SAME_DRAWS", "SSS_SSJ_JJJ_THREE_LOCAL_ATTENTION_BLOCKS",
              "JJJ_MSF_JCA_ORDER_AT_THREE_LEVELS_CONCEPTUAL_ADAPTATION", "SSS_SSJ_JJJ_J2_LOSS",
-             "EARLY_DRIFT_STOP_AFTER_R0_J0"),
+             "J0_ONLY_DRIFT_CONTINUES_FOR_DIAGNOSTICS"),
     "features": ("spec_check", "diagnostics", "a65", "jca_reading", "final_vs_r2"),
     "diagnostic_variants": ("J1", "J2", "SSS", "SSJ", "JJJ"),
     "diagnostic_pairs": JCA_PAIRS,
@@ -140,7 +140,7 @@ CROSSCHECK_ARMS = ("R1", "J2", "SSS", "SSJ", "JJJ")
 CROSSCHECK_KEYS = (*K25.CROSSCHECK_KEYS, "negative_control", "localisation")
 NEGATIVE_CONTROL = {"arm": "SSS", "rows": 12, "identity_arm": "R1", "identity_runs": 10}
 LOCALISATION_REGIONS = ["F", "piece_41", "piece_3", "cut_id3", "border_1mm"]
-EARLY_DRIFT_KEYS = ("variants", "after", "check", "on_failure", "resume", "final")
+EARLY_DRIFT_KEYS = ("variants", "after", "check", "j0_only", "on_failure", "resume", "final")
 
 
 def positions_block(width=16):
@@ -273,6 +273,8 @@ def validate_raw(raw):
     p += crosscheck_problems(raw["crosscheck"])
     d = raw["early_drift"]
     if _keys(p, d, EARLY_DRIFT_KEYS, "$.early_drift"):
+        if d["j0_only"] != "DIAGNOSTIC_ONLY":
+            p.append("early_drift.j0_only must be DIAGNOSTIC_ONLY")
         if d["variants"] != list(EARLY_DRIFT) or d["after"] != "J0" or d["check"] != K21.EARLY_DRIFT_RULE:
             p.append("early_drift: variants R0, J0, checked after J0 with the runner's rule text (card §9.3 item 2)")
         if not all(_text(d[k]) for k in ("on_failure", "resume", "final")):

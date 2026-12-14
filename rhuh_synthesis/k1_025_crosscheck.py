@@ -491,6 +491,8 @@ def capacity_gate(reading, problems=(), *, cfg=None):
         reasons = list(problems) or [f"CAPACITY's decision: {reading.get('status')} ({reading.get('reason')})"]
         return {**head, "status": "DATA_NOT_INTACT", "data_intact": False, "reasons": reasons}
     if head["decision"] == "BLOCKED":
+        if reading.get("j0_diagnostic") and cfg is not None and profile(cfg)["strict"]:
+            head["auto_diagnostic"] = True
         return {**head, "status": "CAPACITY_BLOCKED", "data_intact": True,
                 "reasons": [f"CAPACITY's decision is BLOCKED ({label} {head['jca_status']})"]}
     if head["decision"] not in VALID_DECISIONS:
@@ -1650,6 +1652,12 @@ def capacity_reading(lock, capacity_fetch, *, cfg=None):
            "jca_row": reading.get("row"), "jca_status": reading.get("status"), "pairing_q14": pairing}
     if cfg is not None and profile(cfg)["strict"]:
         out.update(jca_pairing=reading.get("pairing"), jca_q14=reading.get("q14"))
+        early = decision.get("early_drift") or {}
+        if (early.get("status") == "DIAGNOSTIC_ONLY" and early.get("agrees_with_final_drift") is True
+                and decision.get("selection") is None and decision.get("decision") == "BLOCKED"
+                and (decision.get("drift") or {}).get("status") == "BASELINE_DRIFT"
+                and (cfg.get("early_drift") or {}).get("j0_only") == "DIAGNOSTIC_ONLY"):
+            out["j0_diagnostic"] = True
     return out
 
 

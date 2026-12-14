@@ -1965,6 +1965,12 @@ def _early_check(state):
         state.say(f"CAPACITY: early drift check after {'/'.join(early['variants'])}: PASS (A0.5 NO_DRIFT against "
                   "EXP-2026-020); training goes on")
         return None
+    if early["status"] == "DIAGNOSTIC_ONLY":
+        state.say("CAPACITY: J0 differs from EXP-2026-020. Completing all arms for diagnostics only. "
+                  "Architecture selection stays BLOCKED.")
+        for flip in early["drift"]["flips"]:
+            state.say(f"  {flip}")
+        return None
     state.say(f"CAPACITY: early drift check after {'/'.join(early['variants'])}: {early['cause']} - "
               f"{early_reason(early)[:300]}; the run stops here: the decision is committed BLOCKED, nothing more is "
               "trained (card §9.3 item 2)")
@@ -2189,8 +2195,16 @@ def score_folder(root, *, fetch=None, only=None):
     if roles.get("early_drift"):  # card 025 §9.3 item 2: the same check as after R0 and J0, on the same files
         early = early_drift(root, fetch=fetch)
         early["keys"] = early_keys(cfg, index)
-        if early["status"] != "PASS":
+        if early["status"] == "BLOCKED":
             problems.insert(0, early_reason(early))
+        elif early["status"] == "DIAGNOSTIC_ONLY":
+            flags.append("DIAGNOSTIC_ONLY")
+        elif early["status"] != "PASS":
+            raise StopRun("Unexpected early drift status")
+        if early["status"] != "DIAGNOSTIC_ONLY" and any(
+                kind == "check" and key.startswith("early_drift_session") and entry.get("early_status") == "DIAGNOSTIC_ONLY"
+                for (kind, key), entry in index.items()):
+            problems.insert(0, "The previously recorded diagnostic drift changed on rescoring")
     decision = KM21.run_reading(rows, rows020, rule, rule021, blocked="; ".join(problems) if problems else None,
                                 cache_reused=source == "EXP020_CACHE", flags=flags, roles=roles, pieces=pieces)
     decision["devices"] = devices
@@ -2202,6 +2216,9 @@ def score_folder(root, *, fetch=None, only=None):
                                                 early["drift"]["status"], early["drift"]["flips"],
                                                 early["drift"]["r0_image_not_exact"]))
         decision["early_drift"] = early
+        if early["status"] == "DIAGNOSTIC_ONLY" and (
+                decision["decision"] != "BLOCKED" or decision["selection"] is not None):
+            raise StopRun("J0 drift must block architecture selection")
     if "final_vs_r2" in features:  # descriptive, for the report: which arms repeat r2's final weights bit for bit
         decision["final_weights_vs_r2"] = {arm: entry["same_as_r2"]
                                            for arm, entry in descriptive["final_weights_vs_r2"].items()}
@@ -2223,6 +2240,12 @@ def score_folder(root, *, fetch=None, only=None):
 
 
 EARLY_DRIFT_RULE = (
+    "EXP-2026-025 §9.3 amended 2026-12-14. Check R0 and J0 against verified EXP-020 scores using A0.5 before R1, "
+    "on resume and at final scoring. Only J0 flips with matching eligible pieces and stable R0 allow diagnostic "
+    "continuation. Any drift blocks architecture selection. Missing controls, technical errors or other drift stop.")
+
+
+LEGACY_EARLY_DRIFT_RULE = (
     "card EXP-2026-025 §9.3 item 2: after the outputs of the early arms (R0, J0) and before the third arm is trained, "
     "score_folder scores those arms' saved trains and outputs with the same code (their SHA-256 included) and "
     "k1_021_metrics.baseline_drift (A0.5) compares them with the verified EXP-2026-020 scores; PASS only on NO_DRIFT "
@@ -2244,7 +2267,9 @@ def early_drift(root, *, fetch=None):
         return None
     if set(early) != set(KM21.EXP020_ARM):
         raise ValueError(f"early_drift must name the A0.5 arms {sorted(KM21.EXP020_ARM)}, not {list(early)}")
-    head = {"variants": list(early), "rule": EARLY_DRIFT_RULE}
+    policy = cfg.get("early_drift") or {}
+    diagnostic = (policy.get("j0_only") == "DIAGNOSTIC_ONLY" and policy.get("check") == EARLY_DRIFT_RULE)
+    head = {"variants": list(early), "rule": EARLY_DRIFT_RULE if diagnostic else LEGACY_EARLY_DRIFT_RULE}
     part = score_folder(root, fetch=fetch, only=early)
     if "decision" in part:  # score_folder stopped before scoring (no lock, inputs not READY)
         return {**head, "status": "BLOCKED", "cause": "TECHNICAL", "problems": [str(part["decision"]["reason"])],
@@ -2252,9 +2277,14 @@ def early_drift(root, *, fetch=None):
     if part["problems"]:
         return {**head, "status": "BLOCKED", "cause": "TECHNICAL", "problems": list(part["problems"]), "drift": None,
                 "devices": part["devices"]}
-    drift = KM21.baseline_drift(part["rows"], part["rows020"], cfg["evaluation"], cache_reused=part["cache_reused"])
+    drift = KM21.baseline_drift(part["rows"], part["rows020"], cfg["evaluation"],
+                                cache_reused=part["cache_reused"], record_scope=diagnostic)
     cause = {"NO_DRIFT": None, "BASELINE_DRIFT": "BASELINE_DRIFT"}.get(drift["status"], "NOT_COMPARABLE")
-    return {**head, "status": "PASS" if cause is None else "BLOCKED", "cause": cause, "problems": [], "drift": drift,
+    status = "PASS" if cause is None else "BLOCKED"
+    if (diagnostic and cause == "BASELINE_DRIFT" and drift["flipped_arms"] == ["J0"]
+            and drift["same_eligible_pieces"] and not drift["r0_image_not_exact"]):
+        status = "DIAGNOSTIC_ONLY"
+    return {**head, "status": status, "cause": cause, "problems": [], "drift": drift,
             "devices": part["devices"]}
 
 

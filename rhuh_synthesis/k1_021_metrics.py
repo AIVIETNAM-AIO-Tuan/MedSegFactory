@@ -272,7 +272,7 @@ def _distance(name, old, new, threshold, *, at_least=True):
             "exp020_margin": side(old), "exp021_margin": side(new)}
 
 
-def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9):
+def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9, record_scope=False):
     """Card A0.5 with C21-02 "Khi triển khai": R0 against 020's D-read and J0 against 020's D-joint on the six primary
     outputs. A flip of N1's pass, of P1's label or image pass, of an eligible piece's label pass or of its contrast sign
     is BASELINE_DRIFT; every compared reading is listed with its distance to the threshold. With 020's base cache
@@ -282,7 +282,9 @@ def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9):
         return {"status": "NOT_COMPARABLE", "reason": "the EXP-2026-020 scores are missing", "flips": [],
                 "readings": []}
     flips, readings, exact = [], [], []
+    flipped_arms, same_pieces = [], True
     for variant, arm in EXP020_ARM.items():
+        before = len(flips)
         new, p1, m1 = KM._rows(rows, variant)
         old, p2, m2 = KM._rows(rows020, arm)
         if p1 or m1 or p2 or m2:
@@ -306,6 +308,7 @@ def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9):
             old_image = {c["component"]: c for c in a["image_at_components"]["components"] if c["status"] != "NA"}
             new_image = {c["component"]: c for c in b["image_at_components"]["components"] if c["status"] != "NA"}
             if set(old_pieces) != set(new_pieces) or set(old_image) != set(new_image):
+                same_pieces = False
                 flips.append(f"{tag}: the eligible pieces differ")
                 continue
             for c in sorted(old_pieces):
@@ -338,8 +341,12 @@ def baseline_drift(rows, rows020, rule, *, cache_reused, tolerance=1e-9):
                 x, y = a["base_guard"]["mae_to_post"], b["base_guard"]["mae_to_post"]
                 if abs(float(x) - float(y)) > tolerance:
                     exact.append(f"{tag}: MAE to POST {x} vs {y}")
+        if len(flips) != before:
+            flipped_arms.append(variant)
     status = "BASELINE_DRIFT" if flips or exact else "NO_DRIFT"
-    return {"status": status, "flips": flips, "r0_image_not_exact": exact, "readings": readings,
+    # Only the EXP-025 r2 early check needs structured attribution. Preserve all previous score formats.
+    scope = {"flipped_arms": flipped_arms, "same_eligible_pieces": same_pieces} if record_scope else {}
+    return {**scope, "status": status, "flips": flips, "r0_image_not_exact": exact, "readings": readings,
             "cache_reused": bool(cache_reused),
             "rule": "card A0.5 + C21-02 'Khi triển khai': any flip, or (cache reused) an R0 image reading that differs "
                     "from 020's D-read, is BASELINE_DRIFT and blocks the decision; the readings list the distances"}

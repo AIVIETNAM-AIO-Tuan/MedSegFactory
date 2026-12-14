@@ -509,8 +509,9 @@
       "J0"
     ],
     "after": "J0",
-    "check": "card EXP-2026-025 §9.3 item 2: after the outputs of the early arms (R0, J0) and before the third arm is trained, score_folder scores those arms' saved trains and outputs with the same code (their SHA-256 included) and k1_021_metrics.baseline_drift (A0.5) compares them with the verified EXP-2026-020 scores; PASS only on NO_DRIFT with no problem; a missing anchor (NOT_COMPARABLE), a hash or file problem (TECHNICAL) or BASELINE_DRIFT blocks the run: the decision is committed BLOCKED with the cause, every flip and the counts of keys done and not run, published, and nothing more is trained; re-run on every resume and in every final scoring; no threshold, seed or baseline changes",
-    "on_failure": "the decision is committed BLOCKED with the cause first (EARLY_STOP BASELINE_DRIFT, NOT_COMPARABLE or TECHNICAL), every flip, and the planned keys done and not run; it is published; no further arm is trained; the r2 tag is then used up (a transient technical stop too, card §9.6 item 1)",
+    "check": "EXP-2026-025 §9.3 amended 2026-12-14. Check R0 and J0 against verified EXP-020 scores using A0.5 before R1, on resume and at final scoring. Only J0 flips with matching eligible pieces and stable R0 allow diagnostic continuation. Any drift blocks architecture selection. Missing controls, technical errors or other drift stop.",
+    "j0_only": "DIAGNOSTIC_ONLY",
+    "on_failure": "A G4 or A100 runtime may continue after isolated J0 drift. Complete all eight arms and allow the diagnostic cross-check on verified data only. All other failures still commit a BLOCKED decision and stop early.",
     "resume": "on every resume the loop passes R0 and J0 again (their units complete) and re-runs the same check on the same files before the next arm; a different status within one session stops the phase",
     "final": "the final scoring (phase and CPU rescoring) re-runs the same check and adds it to the decision as early_drift, with whether it agrees with the A0.5 drift of the full run"
   }
