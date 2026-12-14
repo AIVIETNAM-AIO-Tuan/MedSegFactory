@@ -2480,3 +2480,7 @@ after run r1.
 
 - Researcher decision: EXP029 runs on G4 or A100 and may switch between them during a run or on resume. GPU differences and GPU numerical drift only set CROSS_DEVICE with a warning and never block. Their evaluation is deferred. Data, checkpoint and anti-leakage integrity checks stay hard stops.
 - Open decision: the card blocks pairs whose PRE domain lacks POST support, which blocks 20/24 TRAIN pairs including P1. Proposed, not approved: fill missing voxels outside F from PRE with label 0, excluded from the valid set and flagged. The default stays the card's block rule.
+
+## 2026-12-14 — EXP029 missing-support policy C approved
+
+- Researcher decision: EXP029 uses `pre_outside_F`. Voxels of the PRE domain without POST support take the same patient's PRE image in the POST image target only when they touch none of F, K0, U(K0), the alpha core, any non-zero label or W; otherwise the pair is blocked. Labels are never rewritten. These voxels stay unknown in every evaluation and are counted apart; the training loss is unchanged and still covers them. Architecture, thresholds and the CROSS_DEVICE warn-only policy are unchanged.
