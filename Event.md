@@ -2490,3 +2490,7 @@ after run r1.
 - Implemented EXP030 as written (card §8); thresholds, the parent V code and the decision table are unchanged. Implementation choices: the profile repeats on another GPU type; no resume checkpoint after the last epoch (the final weights are the only scored checkpoint); every VAE's V uses the EXP029 named posterior streams, so paired differences share the same noise; B3D is compared with the pinned r1 decision rows within 1e-4·max(1,|b|) as a warning only; the B3D baseline on 24 cases is at μ only.
 - Added `publish_all` and `orchestrate(states_out=...)` so the notebook's last cell can resend what Drive refused without a second launch, also after a hard stop.
 - Open proposals, not approved: report tables by timing stratum and by piece size; the B3D state hash against r1's `W/vae.json` on Drive.
+
+## 2026-12-15 — EXP030 memory fix approved; r1 resumes
+
+- The researcher approved fixing the training memory in code and notebook after the 80-GB A100 stop. The card's §4.3 already allows slabs with halo and full-volume GroupNorm, so this is the same experiment: r1 keeps its run tags, config and plan and resumes with the flag `CODE_CHANGED`. No architecture, volume, budget, loss or threshold change.
