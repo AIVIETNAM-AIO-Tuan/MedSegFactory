@@ -71,6 +71,7 @@ DONE = ("COMPLETE", "NA", "BLOCKED_CODEC", "BLOCKED_WEIGHTS", "BLOCKED_ARM")  # 
 PATIENT_ID = re.compile(r"RHUH-\d+", re.IGNORECASE)
 RESOURCE_STOP = "RESOURCE_INSUFFICIENT_ON_THIS_GPU"
 RESOURCE_HINT = "switch to G4 (RTX PRO 6000, 96 GB) or an 80-GB A100 and resume"
+LARGE_GPU_GIB = 75  # at or above this the GPU already is one of those two
 SIGNATURE_KEYS = ("gpu", "capability", "torch", "cuda", "cudnn")
 SAMPLE_ARRAYS = ("image", "ids", "image_raw", "label_raw")
 # Pipeline interface (implemented by the lead from Owner A/B/D modules; every array numpy or torch on the CPU, every
@@ -952,13 +953,22 @@ def _blocked_reason(state, arm):
 
 # --------------------------------------------------------------------------------------- M and BUDGET ----
 
+def resource_hint(device):
+    """What to do after an out-of-memory stop on ``device``: never "switch to" a GPU of the size already in use."""
+    memory = (device or {}).get("memory_bytes")
+    if memory and int(memory) >= LARGE_GPU_GIB * 2 ** 30:
+        return (f"this GPU already has {int(memory) / 2 ** 30:.0f} GiB: restart the runtime (an earlier session can hold "
+                "memory) and resume; if it stops again, report this message with the profile/attempt file")
+    return RESOURCE_HINT
+
+
 def _resource_stop(state, phase, error_or_record):
     """Record a session stop for lack of memory on this GPU (never a permanent BLOCKED)."""
     record = error_or_record if isinstance(error_or_record, dict) else {}
     bottleneck = record.get("bottleneck") or getattr(error_or_record, "bottleneck", None) or redact(
         str(error_or_record))[:300]
     body = {"status": RESOURCE_STOP, "phase": phase, "device": state.device, "device_slug": state.slug,
-            "session": state.session, "bottleneck": bottleneck, "message": RESOURCE_HINT,
+            "session": state.session, "bottleneck": bottleneck, "message": resource_hint(state.device),
             "profile": record or None}
     relative, _ = _write_json(state, f"profile/attempt_{state.slug}_s{state.session:03d}.json", body)
     _publish(state, [relative])
@@ -967,7 +977,7 @@ def _resource_stop(state, phase, error_or_record):
                     "device": state.slug, "bottleneck": bottleneck, "attempt": relative}
         rel, digest = _write_json(state, "decision_blocked_resource.json", decision)
         _commit(state, "DECISION", {rel: digest}, record=rel, decision="BLOCKED_RESOURCE")
-    raise SessionStop(RESOURCE_STOP, f"{phase} on {state.slug}: {bottleneck}; {RESOURCE_HINT}", body)
+    raise SessionStop(RESOURCE_STOP, f"{phase} on {state.slug}: {bottleneck}; {body['message']}", body)
 
 
 def _call_gpu(state, phase, function, *args):

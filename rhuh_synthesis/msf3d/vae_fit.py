@@ -47,6 +47,9 @@ Choices made where the contract leaves room (also in the implementer's report):
    then the tail ``conv_norm_out -> SiLU -> conv_out -> quant_conv``; decoder head ``post_quant_conv -> conv_in``
    (one segment, latent sized), middle, every ResNet and upsampler, tail ``conv_norm_out -> SiLU -> conv_out``.
    The segment inputs stay alive (full resolution at the first and last levels); everything else is recomputed.
+   Inside a segment GroupNorm (full-volume statistics) -> SiLU -> conv and the upsampling conv run in Z slabs with
+   their halo (``vae_slab_grad``, ``SLAB_VOXELS``): under autocast the dense path holds several full-volume fp32
+   copies at once (9 GiB each at 256 channels) and ran out of memory on an 80-GB A100 (r1, 2026-12-15).
 3. ``row_objective`` intersects every class region with the row's loss domain (the domain is authoritative) and
    records the region voxels outside it; a piece with no voxel in the domain is counted missing (never replaced).
    Under A0 the class numbers and B are recorded as DESCRIPTIVE values (computed without gradient, not in R) when
@@ -83,6 +86,7 @@ import torch.utils.checkpoint
 
 from . import metrics as MX
 from . import rng
+from . import vae_slab_grad as SG
 from . import weights as WT
 from .run import IntegrityError
 from .vae import LOGVAR_RANGE, AutoencoderKL3D
@@ -98,6 +102,7 @@ ARMS = ("A0", "A1")
 CLASSES = ("ID0", "ID1", "ID2")
 LABEL_IDS = (0, 1, 2, 3)
 MASTER_DTYPES = (torch.float32, torch.float64)
+SLAB_VOXELS = 786432  # output voxels per Z slab of the checkpointed path (16 planes of 256 x 192); memory only
 
 
 class DataError(IntegrityError):
@@ -176,17 +181,34 @@ def draw_xi(shape, update, row, *, stream=XI_STREAM):
 
 
 # ------------------------------------------------------------------------------------------ dense network ----
+def _resnet(block, h, checkpoint):
+    if not checkpoint:
+        return block(h)
+    return _segment(lambda t: SG.resnet(block, t, SLAB_VOXELS), h, True)
+
+
+def _upsample(block, h, checkpoint):
+    if not checkpoint:
+        return block(h)
+    return _segment(lambda t: SG.upsample_conv(block.conv, t, SLAB_VOXELS), h, True)
+
+
+def _norm_act_conv(norm, conv, h, checkpoint):
+    return SG.norm_act_conv(norm, conv, h, SLAB_VOXELS) if checkpoint else conv(F.silu(norm(h)))
+
+
 def _mid(block, h, checkpoint):
-    h = _segment(block.resnets[0], h, checkpoint)
+    h = _resnet(block.resnets[0], h, checkpoint)
     h = _segment(block.attentions[0], h, checkpoint)
-    return _segment(block.resnets[1], h, checkpoint)
+    return _resnet(block.resnets[1], h, checkpoint)
 
 
 def encode_moments_train(vae, x, *, checkpoint=True):
     """``(mean, logvar)`` of ``x`` [B, 3, Z, Y, X]: the dense ``vae.encode_moments`` walked module by module.
 
-    With ``checkpoint`` every segment (see the module docstring) runs under ``torch.utils.checkpoint`` (non-reentrant):
-    same arithmetic, activations recomputed in the backward pass."""
+    With ``checkpoint`` every segment (see the module docstring) runs under ``torch.utils.checkpoint`` (non-reentrant),
+    activations recomputed in the backward pass, and every GroupNorm -> SiLU -> conv and upsampling conv is evaluated
+    in Z slabs (``vae_slab_grad``): the dense result up to floating-point summation order."""
     _dense_only(vae)
     vae._check(x, vae.in_channels, "VAE input")
     if any(int(s) % vae.factor for s in x.shape[2:]):
@@ -194,12 +216,12 @@ def encode_moments_train(vae, x, *, checkpoint=True):
     enc = vae.encoder
 
     def tail(h):
-        return vae.quant_conv(enc.conv_out(F.silu(enc.conv_norm_out(h))))
+        return vae.quant_conv(_norm_act_conv(enc.conv_norm_out, enc.conv_out, h, checkpoint))
 
     h = _segment(enc.conv_in, x, checkpoint)
     for block in enc.down_blocks:
         for resnet in block.resnets:
-            h = _segment(resnet, h, checkpoint)
+            h = _resnet(resnet, h, checkpoint)
         if block.downsamplers is not None:
             h = _segment(block.downsamplers[0], h, checkpoint)
     h = _mid(enc.mid_block, h, checkpoint)
@@ -218,15 +240,15 @@ def decode_train(vae, z, *, checkpoint=True):
         return dec.conv_in(vae.post_quant_conv(t))
 
     def tail(t):
-        return dec.conv_out(F.silu(dec.conv_norm_out(t)))
+        return _norm_act_conv(dec.conv_norm_out, dec.conv_out, t, checkpoint)
 
     h = _segment(head, z, checkpoint)
     h = _mid(dec.mid_block, h, checkpoint)
     for block in dec.up_blocks:
         for resnet in block.resnets:
-            h = _segment(resnet, h, checkpoint)
+            h = _resnet(resnet, h, checkpoint)
         if block.upsamplers is not None:
-            h = _segment(block.upsamplers[0], h, checkpoint)
+            h = _upsample(block.upsamplers[0], h, checkpoint)
     return _segment(tail, h, checkpoint)
 
 
@@ -769,6 +791,7 @@ def profile_fit(make_vae, shapes_zyx, cfg_fit, *, device, autocast_dtype, measur
     record = {"device": {"type": device.type, "name": torch.cuda.get_device_name(device) if device.type == "cuda"
                          else "cpu", "torch": torch.__version__},
               "arm": arm, "activation_checkpoint": bool(checkpoint),
+              "slab_voxels": SLAB_VOXELS if checkpoint else None,
               "autocast": None if autocast_dtype is None else str(autocast_dtype),
               "data": "synthetic only (named CPU streams), disposable model copy", "shapes": {}}
     for shape in shapes_zyx:

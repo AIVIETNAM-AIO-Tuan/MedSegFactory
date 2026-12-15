@@ -44,7 +44,9 @@ the frame affine outside the run folders.
 """
 from __future__ import annotations
 
+import contextlib
 import gc
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1537,6 +1539,19 @@ def publish_all(states):
     return {"confirmed": bool(out) and all(o["confirmed"] for o in out.values()), "runs": out}
 
 
+def _release_gpu(backend, error=None):
+    """Drop every model the backend holds. The traceback of ``error`` (and of the errors behind it) keeps the failed
+    step's tensors alive as long as the caller keeps the error, so its finished frames are cleared first. Best effort:
+    it never hides the original error."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        traceback.clear_frames(error.__traceback__)
+        error = error.__cause__ or error.__context__
+    with contextlib.suppress(Exception):
+        backend.release()
+
+
 def orchestrate(settings, *, cfg, parent_cfg, backend, drive_for=None, say=print, git_sha=None, versions=None,
                 states_out=None):
     """One call from the checks to the report (card §6.2), never waiting for an interaction.
@@ -1548,7 +1563,8 @@ def orchestrate(settings, *, cfg, parent_cfg, backend, drive_for=None, say=print
     selection, final, updates, v, skipped, runs}`` (``v``: the V outcome of each VAE scored so far; ``skipped``: every
     NA unit of the diag run with its reason); a hard stop raises (recorded in ``failures/``). ``states_out`` (an
     optional dict, emptied first) receives every opened run folder as it opens, also when a hard stop raises, so
-    the notebook's last cell can ``publish_all`` without a second launch."""
+    the notebook's last cell can ``publish_all`` without a second launch. The GPU is released at the end of the call,
+    also after a session stop or a hard stop, so a new call in the same runtime starts from an empty GPU."""
     problems = config_problems(cfg, parent_cfg)
     if problems:
         raise R.IntegrityError("the EXP030 config is inconsistent: " + "; ".join(problems))
@@ -1586,6 +1602,12 @@ def orchestrate(settings, *, cfg, parent_cfg, backend, drive_for=None, say=print
     except R.SessionStop as stop:
         say(R.redact(f"SESSION STOP {stop.status}: {stop.message}"))
         status, message, record = stop.status, stop.message, stop.record
+        _release_gpu(backend, stop)
+    except BaseException as error:
+        _release_gpu(backend, error)
+        raise
+    else:
+        _release_gpu(backend)
     for state in states.values():
         R._publish(state)
     units = _units(diag)
