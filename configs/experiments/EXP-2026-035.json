@@ -1,0 +1,129 @@
+{
+  "experiment": "EXP-2026-035",
+  "tag": "EXP-2026-035_r1",
+  "reference": {
+    "arm": "HYBRID16",
+    "lock": {
+      "cache": "7771f1697edaa6fe8ab6404f83f2bef46b4bc2bf1fee8b554300851c70c9104c",
+      "code": "11bd910532793ff11351e78f34a0539657db64f881270d2f69fba4ddeb9b0de3",
+      "codec": "118add600fd1d958788338d16743326c25c2dae0960b075b4387d6f44d9ec5dc",
+      "factors": [
+        4,
+        1,
+        1
+      ],
+      "layout": "0df4913cbb7efa6f2cede51834f14457ef8a8a48695a78532eb3bf29c815f8dc"
+    },
+    "model": "363216fd089385ee35a61ce4e7ef24e5c9f7642bc22934b21b6bb7c9e2b0c839"
+  },
+  "base_git": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+  "d1_sha256": "61e00ec39c281ced9f0e25bcf1b160b4369c819c20819abe4e63173b5ed59a09",
+  "r1_draws": "69ee165d089f066ba54fc54361167bbb2b2b29107764357855be20c0f7a9b1d6",
+  "r1_noise": {
+    "N1-11": {
+      "image": "d871ba0b7f22b08ef472268d431477794079ef0a0e2e7dac1b1770dd4feb619a",
+      "label": "0fea53395494dc37566c4703cb8408a344837f20e72db73cf25ffa882e15ed2b"
+    },
+    "N1-22": {
+      "image": "1a64287dae34a03a6e72d3e5058acb64286ec8542a3e7e3f9419d47eca440ffd",
+      "label": "69868358112496a8ba203bba28c4bb9952dc126f1aad64ba9031c26065465d3e"
+    },
+    "N1-33": {
+      "image": "92a3e03f7fb7cff84da9f1190bae8354eb1f8d7ab6de76c8a34fdb99d5e43637",
+      "label": "50af548057f3bc7a5cf53dd2c59caafe72b70cbdf7d28c9cced5301a6e760ab4"
+    },
+    "P1-11": {
+      "image": "29cb1b822d1155ea132b77d90292cdc6d90e3a76142ef6fca86f6e5959fcfd4b",
+      "label": "11891990997f60d8fbeaae2e062fceb1f4f3c103fda7323478ab32c4fb659ffc"
+    },
+    "P1-22": {
+      "image": "a9beebab5903e87e348a2bebd3353be2360e8ef52c25502b79fc367ee08a5f42",
+      "label": "395b421ff597c0f6aa372aea45f895fb6295c2f42f142aaef314cbb5644cec4d"
+    },
+    "P1-33": {
+      "image": "8a545b39d88f6402a3af00c53c060e17da868793ac59e0a62efe600e619e6108",
+      "label": "3e82639699c2d867d4bb9ecd4cfaa6f90625708831bad232b6dbde90681e63c3"
+    }
+  },
+  "arms": {
+    "B1": {
+      "factors": [
+        4,
+        1,
+        1
+      ],
+      "init": "repeat",
+      "lr": 2e-05,
+      "io_lr": 2e-05,
+      "gain": 0.0,
+      "seed": 2026
+    },
+    "B2": {
+      "factors": [
+        4,
+        1,
+        1
+      ],
+      "init": "repeat",
+      "lr": 2e-05,
+      "io_lr": 5e-05,
+      "gain": 0.0,
+      "seed": 2026
+    },
+    "B3": {
+      "factors": [
+        4,
+        1,
+        1
+      ],
+      "init": "distinct",
+      "lr": 2e-05,
+      "io_lr": 5e-05,
+      "gain": 0.05,
+      "seed": 2026
+    },
+    "B4": {
+      "factors": [
+        4,
+        1,
+        1
+      ],
+      "init": "haar",
+      "lr": 2e-05,
+      "io_lr": 5e-05,
+      "gain": 0.05,
+      "seed": 2026
+    },
+    "B5": {
+      "factors": [
+        1,
+        1,
+        1
+      ],
+      "init": "native",
+      "lr": 2e-05,
+      "io_lr": 2e-05,
+      "gain": 0.0,
+      "seed": 2026
+    }
+  },
+  "defaults": [
+    "B5",
+    "B1",
+    "B2",
+    "B3",
+    "B4"
+  ],
+  "backbone": "HYBRID16",
+  "overrides": {
+    "probe_t": [
+      981,
+      501
+    ],
+    "probe_seed": 20261218,
+    "probe_every": 200
+  },
+  "native_max_offload_gib": 32,
+  "ram_guard_gib": 16,
+  "offload_min_mib": 64
+}

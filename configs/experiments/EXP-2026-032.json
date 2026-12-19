@@ -1,0 +1,33 @@
+{
+  "experiment": "EXP-2026-032",
+  "version": "hr_ret_aux_r1",
+  "base_commit": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+  "parent_design": "403552e978617d0f11164e635627ecb94ac5ced0574b47c67c711d5eb96f6686",
+  "arms": [
+    "HR_FOCAL",
+    "HR_ASL",
+    "HR_TVERSKY"
+  ],
+  "reference": "HR_A0",
+  "context": "HR_A1",
+  "loss": {
+    "weight": 0.1,
+    "logit_scale": 12,
+    "focal": {
+      "gamma": 2,
+      "alpha": 0.25
+    },
+    "asl": {
+      "gamma_pos": 1,
+      "gamma_neg": 4,
+      "margin": 0.05
+    },
+    "tversky": {
+      "fp": 0.7,
+      "fn": 0.3,
+      "smooth_voxels": 0.000001,
+      "empty": "mean_probability"
+    }
+  },
+  "scope": "TRAIN reconstruction only, 22 fit + 2 previously seen checks. Pointwise auxiliary gradients only on the mask row, whole-person Tversky. Three independent HR fits from pinned SD1.5."
+}

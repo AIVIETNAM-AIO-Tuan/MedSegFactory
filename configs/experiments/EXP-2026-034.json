@@ -1,0 +1,74 @@
+{
+  "experiment": "EXP-2026-034",
+  "run_tag": "EXP-2026-034_r1",
+  "base_git": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+  "codec_chunk": 2,
+  "codec": "HR_A1_TVERSKY",
+  "arms": [
+    "HYBRID16",
+    "SELF16",
+    "LOCAL16"
+  ],
+  "optional": "FULL16",
+  "pack_zyx": [
+    [
+      1,
+      1,
+      1
+    ],
+    [
+      4,
+      1,
+      1
+    ],
+    [
+      8,
+      1,
+      1
+    ],
+    [
+      4,
+      2,
+      2
+    ],
+    [
+      8,
+      2,
+      2
+    ]
+  ],
+  "shapes": {
+    "P1": [
+      192,
+      86,
+      64
+    ],
+    "N1": [
+      192,
+      64,
+      64
+    ]
+  },
+  "query_chunk": 4096,
+  "window_chunk": 256,
+  "window": [
+    9,
+    3,
+    3
+  ],
+  "window_packed": [
+    3,
+    3,
+    3
+  ],
+  "memory": {
+    "guard_gib": 2,
+    "guard_fraction": 0.07,
+    "feature_buffers": 48,
+    "full_token_limit": 49152
+  },
+  "log_every": 10,
+  "local_every": 100,
+  "profile_updates": 2,
+  "heartbeat_sec": 45
+}

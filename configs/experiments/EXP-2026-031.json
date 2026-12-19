@@ -1,0 +1,53 @@
+{
+  "experiment": "EXP-2026-031",
+  "version": "vae_xy_z_r1_1",
+  "parent": "configs/experiments/EXP-2026-030.json",
+  "parent_sha256_lf": "7f2716a3a73675dcd044d5948251590ddd061aba77a1653dd89257d0a49d94d6",
+  "base_commit": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+  "scope": "RHUH-GBM TRAIN only. Frozen SD1.5 or eight epochs on FIT22, reconstruction only. No automatic downstream launch.",
+  "arms": [
+    "D2_F",
+    "HR_F",
+    "D2_A0",
+    "D2_A1",
+    "HR_A0",
+    "HR_A1",
+    "Z3_A0",
+    "Z3_A1"
+  ],
+  "lambda_by_arm": {
+    "A0": 0,
+    "A1": 0.5
+  },
+  "xy_factor": [
+    8,
+    3
+  ],
+  "z_kernel": [
+    3,
+    1,
+    1
+  ],
+  "chunk": {
+    "D2": 8,
+    "HR": 2,
+    "Z3": 8
+  },
+  "profile_shapes": [
+    [
+      192,
+      192,
+      192
+    ],
+    [
+      192,
+      256,
+      192
+    ]
+  ],
+  "precision": "train_bf16_fp32_master_eval_fp32",
+  "summary": {
+    "seed": 20261214,
+    "resamples": 20000
+  }
+}
