@@ -1,0 +1,383 @@
+{
+ "experiment": "EXP-2026-043",
+ "run": "R1",
+ "tag": "EXP-2026-043_R1_r1",
+ "card": "experiments/registry/EXP-2026-043.md",
+ "contract": "docs/msf3d/R1_R2_R3_runtime.md",
+ "pin": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+ "exp041_digest": "113443566b8b5e3af5c294283fd38983d430abbf28a0d727b472873a1808e226",
+ "drive": {
+  "run": [
+   "RHUH-GBM",
+   "EXP-2026-043",
+   "EXP-2026-043_R1_r1"
+  ],
+  "r0_reference": [
+   "RHUH-GBM",
+   "EXP-2026-043",
+   "EXP-2026-043_R0_reference"
+  ]
+ },
+ "data": {
+  "cases": 24,
+  "split_sha256_lf": "5c54b1714e36ed23fe3d3e3a410d2fd8f1fa547961f124df52bf106d822ff55b",
+  "policy_sha256": "bbcbf543f0938758e99a7fac95bf9c5710de7acca0622a47ab418207f7b8d301",
+  "bundle_sha256": "76145a026134267e3cdd4c78a0121bd36466645e6ce07b0a0a1d82dbe9ab20c8",
+  "positive": [
+   "TR02",
+   "TR08",
+   "TR09",
+   "TR12",
+   "TR13",
+   "TR16",
+   "TR19"
+  ],
+  "large": [
+   "TR05",
+   "TR09",
+   "TR17",
+   "TR20",
+   "TR21"
+  ],
+  "history_alias": {
+   "TR09": "P1",
+   "TR15": "N1"
+  }
+ },
+ "parent": {
+  "msf_sha256": "5d47436f90293afc145cd7f37a4972e53cd441e4697e3a9200414f09108921c7",
+  "msf_tensors": 814,
+  "jca_tensors": 128,
+  "source_parameters": 946266244,
+  "exp034_run": [
+   "RHUH-GBM",
+   "EXP-2026-034",
+   "EXP-2026-034_r1"
+  ],
+  "exp034_code_lock": "11bd910532793ff11351e78f34a0539657db64f881270d2f69fba4ddeb9b0de3",
+  "exp034_codec_head": "118add600fd1d958788338d16743326c25c2dae0960b075b4387d6f44d9ec5dc",
+  "codec_arm": "HR_A1_TVERSKY",
+  "codec_updates": 176,
+  "codec_reference": {
+   "P1_id3_dice": 0.94949,
+   "P1_landmarks": [
+    3,
+    41
+   ],
+   "N1_false_id3": 0,
+   "dice_tolerance": 0.01
+  },
+  "k1_seed": 11,
+  "r0_step": 2400,
+  "r0_weights_sha256": "3ddcca88b8a6ee533455131af800e2f83525bc1355854d10d79b690ceb5498f0",
+  "capacity": {
+   "id3_dice_min": 0.7,
+   "piece_recall_min": 0.5,
+   "piece_dice_min": 0.5,
+   "contrast_ratio": [
+    0.5,
+    1.5
+   ],
+   "negative_false_id3_max": 10,
+   "cavity_max_L": 0.5,
+   "cavity_min_kappa": 0.3,
+   "min_region_voxels": 50,
+   "shell_mm": [
+    1.0,
+    3.0
+   ],
+   "min_shell_voxels": 20,
+   "preservation_mae_max": 0.05,
+   "changed_threshold": 0.1,
+   "dark_f": 0.5,
+   "landmark_piece_min": 0.5
+  }
+ },
+ "model": {
+  "in_channels": 34,
+  "parameters": 946352644,
+  "window_cells": 8,
+  "shift_cells": 4,
+  "local_stages": [
+   "D0",
+   "D1",
+   "U2",
+   "U3"
+  ],
+  "global_stages": [
+   "D2",
+   "MID",
+   "U1"
+  ],
+  "pad_multiple": 8,
+  "latent": {
+   "small": [
+    192,
+    64,
+    64
+   ],
+   "large": [
+    192,
+    86,
+    64
+   ]
+  },
+  "codec_chunk": 2
+ },
+ "layout": {
+  "noisy": [
+   0,
+   4
+  ],
+  "neighbours": [
+   4,
+   12
+  ],
+  "clean_B_PRE": [
+   12,
+   20
+  ],
+  "maps": [
+   20,
+   26
+  ],
+  "prior": 26,
+  "constants": [
+   27,
+   34
+  ],
+  "g_channel": 24
+ },
+ "condition": {
+  "wall_sigma_mm": 4.0,
+  "angular_concentration": 2.0,
+  "diameter_scale_mm": 5.0,
+  "count_codes": [
+   1,
+   2,
+   3
+  ],
+  "size_edges_mm": [
+   9.0,
+   12.0
+  ],
+  "size_reps_mm": [
+   8,
+   11,
+   14
+  ]
+ },
+ "prompts": {
+  "stem": "Early postoperative brain T1ce {kind}, resection cavity, ",
+  "tail": [
+   "no residual enhancement requested",
+   "residual enhancement requested"
+  ],
+  "count": {
+   "1": "one residual piece",
+   "2": "two residual pieces",
+   "3": "three or more residual pieces"
+  },
+  "size": {
+   "8": "largest piece under 9 mm",
+   "11": "largest piece 9 to 12 mm",
+   "14": "largest piece 12 mm or more"
+  },
+  "direction": {
+   "+Z": "superior",
+   "-Z": "inferior",
+   "+Y": "anterior",
+   "-Y": "posterior",
+   "+X": "right",
+   "-X": "left",
+   "0": "no preferred side"
+  },
+  "detail_join": ", {count}, {size}, {direction} of the cavity"
+ },
+ "diffusion": {
+  "train_timesteps": 1000,
+  "beta_start": 0.00085,
+  "beta_end": 0.012,
+  "beta_schedule": "scaled_linear",
+  "ddim_steps": 50,
+  "eta": 0.0,
+  "cfg": 1.0,
+  "steps_offset": 1,
+  "clip_sample": false,
+  "set_alpha_to_one": false,
+  "scaling": 0.18215,
+  "ddim_check_atol": 1e-05
+ },
+ "train": {
+  "seed": 2026,
+  "rounds": 100,
+  "persons_per_update": 2,
+  "slices_per_person": 4,
+  "updates": 1200,
+  "examples_per_update": 8,
+  "slice_passes_per_person": 400,
+  "positive_detail_bit": 0,
+  "positive_pick_bit": 1,
+  "optimizer": {
+   "lr": 2e-05,
+   "betas": [
+    0.9,
+    0.999
+   ],
+   "eps": 1e-08,
+   "weight_decay": 0.01,
+   "foreach": false
+  },
+  "clip_norm": 1.0,
+  "ema": null,
+  "precision": "bf16_autocast_fp32_master",
+  "microbatches": [
+   1,
+   2,
+   4
+  ],
+  "start_microbatch_large_gpu": 2,
+  "start_microbatch_small_gpu": 1,
+  "large_gpu_gib": 70
+ },
+ "loss": {
+  "ret_share": 0.25,
+  "ret_cell_cap": 16,
+  "aux_max_t": 500,
+  "logit_scale": 12,
+  "rim_mm": 2,
+  "tversky": {
+   "fp": 0.7,
+   "fn": 0.3,
+   "smooth": 1e-06,
+   "weight": 0.05
+  },
+  "mass_weight": 0.01,
+  "contrast_weight": 0.05,
+  "w_weight": 0.1
+ },
+ "schedule": {
+  "log_every": 10,
+  "local_every": 60,
+  "drive_first": 60,
+  "drive_every": 240,
+  "probe_steps": [
+   0,
+   30,
+   60
+  ],
+  "probe_every": 60,
+  "probe_t": [
+   981,
+   501,
+   101
+  ],
+  "probe_cases": [
+   "TR01",
+   "TR02"
+  ],
+  "oracle_case": "TR09",
+  "preview_steps": [
+   60,
+   120,
+   240,
+   480,
+   840,
+   1200
+  ],
+  "preview_cases": [
+   "TR01",
+   "TR02"
+  ],
+  "preview_seed": 11,
+  "preview_band": 9,
+  "preview_keep": [
+   1,
+   10,
+   25,
+   40,
+   50
+  ],
+  "preview_show": [
+   1,
+   50
+  ]
+ },
+ "sampling": {
+  "main_seed": 11,
+  "aux_people": [
+   "TR01",
+   "TR02",
+   "TR09",
+   "TR15"
+  ],
+  "aux_seeds": [
+   22,
+   33
+  ],
+  "aux_scenarios": {
+   "D_Y": {
+    "count": 1,
+    "size": 8,
+    "direction": "+Y"
+   },
+   "D_X": {
+    "count": 1,
+    "size": 8,
+    "direction": "-X"
+   },
+   "D_L": {
+    "count": 1,
+    "size": 11,
+    "direction": "+Y"
+   }
+  },
+  "pairs_main": 48,
+  "pairs_aux": 28,
+  "units_main": 196000,
+  "units_all": 314300,
+  "profile_pairs": [
+   1,
+   2,
+   4,
+   8,
+   16
+  ]
+ },
+ "controls": {
+  "people": [
+   "TR01",
+   "TR02",
+   "TR09",
+   "TR15"
+  ],
+  "t": [
+   981,
+   501
+  ]
+ },
+ "score": {
+  "bootstrap": 5000,
+  "seed": 2026,
+  "ssim_window": 7,
+  "shell_mm": [
+   1,
+   3
+  ],
+  "shell_min": 20,
+  "iterate": {
+   "delta_max": -0.03,
+   "improved_min": 16,
+   "mae_w_vs_k1": 0.02,
+   "ssim_mae_vs_k1": 0.01,
+   "dice_gain_vs_r0": 0.02,
+   "h_separation_min": 18,
+   "response_min_cases": 12
+  }
+ },
+ "budget": {
+  "static_16P_gib": 14.1,
+  "resume_state_gib": 10.58,
+  "final_weights_gib": 3.53
+ }
+}

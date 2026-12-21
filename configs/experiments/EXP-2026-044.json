@@ -1,0 +1,207 @@
+{
+ "experiment": "EXP-2026-044",
+ "run": "R2",
+ "tag": "EXP-2026-044_R2_r1",
+ "card": "experiments/registry/EXP-2026-044.md",
+ "contract": "docs/msf3d/R1_R2_R3_runtime.md",
+ "pin": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+ "exp041_digest": "113443566b8b5e3af5c294283fd38983d430abbf28a0d727b472873a1808e226",
+ "drive": {
+  "run": [
+   "RHUH-GBM",
+   "EXP-2026-044",
+   "EXP-2026-044_R2_r1"
+  ]
+ },
+ "data": {
+  "cases": 24,
+  "split_sha256_lf": "5c54b1714e36ed23fe3d3e3a410d2fd8f1fa547961f124df52bf106d822ff55b",
+  "policy_sha256": "bbcbf543f0938758e99a7fac95bf9c5710de7acca0622a47ab418207f7b8d301",
+  "bundle_sha256": "76145a026134267e3cdd4c78a0121bd36466645e6ce07b0a0a1d82dbe9ab20c8",
+  "positive": [
+   "TR02",
+   "TR08",
+   "TR09",
+   "TR12",
+   "TR13",
+   "TR16",
+   "TR19"
+  ],
+  "large": [
+   "TR05",
+   "TR09",
+   "TR17",
+   "TR20",
+   "TR21"
+  ],
+  "history_alias": {
+   "TR09": "P1",
+   "TR15": "N1"
+  }
+ },
+ "models": {
+  "FULL": {
+   "exclude": [],
+   "updates": 1200
+  },
+  "OOF-A": {
+   "exclude": [
+    "TR01",
+    "TR02",
+    "TR05",
+    "TR08",
+    "TR11",
+    "TR13",
+    "TR18",
+    "TR24"
+   ],
+   "updates": 800
+  },
+  "OOF-B": {
+   "exclude": [
+    "TR03",
+    "TR06",
+    "TR09",
+    "TR10",
+    "TR14",
+    "TR16",
+    "TR20",
+    "TR22"
+   ],
+   "updates": 800
+  },
+  "OOF-C": {
+   "exclude": [
+    "TR04",
+    "TR07",
+    "TR12",
+    "TR15",
+    "TR17",
+    "TR19",
+    "TR21",
+    "TR23"
+   ],
+   "updates": 800
+  }
+ },
+ "model_order": [
+  "FULL",
+  "OOF-A",
+  "OOF-B",
+  "OOF-C"
+ ],
+ "fold_positives": {
+  "OOF-A": 3,
+  "OOF-B": 2,
+  "OOF-C": 2
+ },
+ "inputs": {
+  "channels": [
+   "P",
+   "K0",
+   "A",
+   "beta"
+  ],
+  "fill_quantile": 0.1,
+  "beta_mm": 3.0,
+  "tile": [
+   16,
+   48,
+   48
+  ],
+  "stride": [
+   8,
+   24,
+   24
+  ],
+  "tiles_total": 2176,
+  "tiles_touching_U": 1730,
+  "hann_floor": 0.05,
+  "spacing_mm": [
+   1.0,
+   1.0,
+   1.0
+  ]
+ },
+ "unet": {
+  "widths": [
+   16,
+   32,
+   64,
+   128
+  ],
+  "groups": 8,
+  "kernel": 3,
+  "in_channels": 4,
+  "out_channels": 1,
+  "parameters": 1461585,
+  "concat": "upsampled_then_skip",
+  "init": "kaiming_normal_fan_in_relu",
+  "final_init": "zero_weight_zero_bias"
+ },
+ "loss": {
+  "kind": "L1",
+  "exclude_id3_mm": 2.0,
+  "domain": "U & support & beta>0 & ~(ID3 ∪ dilate(ID3, 2 mm))"
+ },
+ "train": {
+  "seed": 2026,
+  "rounds": 200,
+  "persons_per_update": 4,
+  "tile_weight": 0.25,
+  "optimizer": {
+   "lr": 0.0003,
+   "betas": [
+    0.9,
+    0.999
+   ],
+   "eps": 1e-08,
+   "weight_decay": 0.01,
+   "foreach": false
+  },
+  "clip_norm": 1.0,
+  "precision": "bf16_autocast_fp32_master",
+  "microbatches": [
+   4,
+   2,
+   1
+  ],
+  "start_microbatch": 4,
+  "total_updates": 3600
+ },
+ "schedule": {
+  "log_every": 10,
+  "check_steps": [
+   0,
+   60,
+   120
+  ],
+  "check_every": 200,
+  "check_people": 2,
+  "local_every": 60,
+  "drive_first": 60,
+  "drive_every": 200,
+  "profile_updates": 3,
+  "profile_warmup": 1
+ },
+ "score": {
+  "bootstrap": 5000,
+  "seed": 2026,
+  "ssim_window": 7,
+  "rim_mm": [
+   1.0,
+   3.0
+  ],
+  "rim_min": 20,
+  "constant_sd": 0.0001,
+  "iterate": {
+   "oof_valid": 24,
+   "delta_max": -0.005,
+   "improved_min": 16,
+   "mae_vs_k1": 0.01,
+   "ssim_vs_k1": 0.01,
+   "mae_w_vs_k1": 0.02,
+   "gxy_ratio_min": 0.8
+  }
+ }
+}

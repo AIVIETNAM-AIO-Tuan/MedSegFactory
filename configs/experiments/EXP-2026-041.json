@@ -1,0 +1,52 @@
+{
+  "tag": "EXP-2026-041_K1r_HYBRID16_r1",
+  "pin": "dedb42af23f4e9fef10b8b89a8be8fb58e465381",
+  "arm": "HYBRID16",
+  "width": 16,
+  "seed": 2026,
+  "sample_seed": 11,
+  "tile": [
+    16,
+    48,
+    48
+  ],
+  "stride": [
+    8,
+    24,
+    24
+  ],
+  "steps": 50,
+  "timesteps": 100,
+  "updates": 2400,
+  "lr": 0.0003,
+  "weight_decay": 0.01,
+  "grad_clip": 1,
+  "oversample_fraction": 0.5,
+  "loss": {
+    "ret_share": 0.25,
+    "ret_cell_cap": 16,
+    "fp": 0.7,
+    "fn": 0.3,
+    "tversky_weight": 0.05,
+    "contrast_weight": 0.05,
+    "mass_weight": 0.01,
+    "rim_mm": 2
+  },
+  "save_every": 120,
+  "log_every": 10,
+  "preview_steps": [
+    60,
+    120,
+    240,
+    480,
+    840,
+    1200,
+    1800,
+    2400
+  ],
+  "preview_cases": [
+    "TR02",
+    "TR01"
+  ],
+  "eval_batch": 8
+}
